@@ -1,0 +1,32 @@
+'use strict';
+const {test}=require('node:test');const assert=require('node:assert/strict');
+const {getRules,snapshot,seal,unseal,requestWith,checkConfig,PROJECT,ROOT,LIMITS}=require('./backend_backup.cjs');
+const release={name:`projects/${PROJECT}/releases/cloud.firestore`,rulesetName:`projects/${PROJECT}/rulesets/abc-1`};
+const ruleset={name:release.rulesetName,source:{files:[{name:'firestore.rules',content:'hello\n'}]}};
+const time='2026-11-27T00:00:00.000Z';
+const doc=(p,fields={})=>({name:ROOT+'/'+p,createTime:time,updateTime:time,fields});
+const fake=async (url,body)=>{
+ const u=new URL(url), p=decodeURIComponent(u.pathname.slice(4));
+ if(body){assert.equal(body.readTime,time); assert.ok(p.endsWith(':listCollectionIds'));
+  if(p===ROOT+':listCollectionIds')return body.pageToken?{collectionIds:['other']}:{collectionIds:['users'],nextPageToken:'next'};
+  if(p===ROOT+'/users/missing:listCollectionIds')return {collectionIds:['nested']};
+  return {};
+ }
+ assert.equal(u.searchParams.get('readTime'),time); assert.equal(u.searchParams.get('showMissing'),'true');
+ if(p===ROOT+'/users')return u.searchParams.has('pageToken')?{documents:[{name:ROOT+'/users/missing'}]}:{documents:[doc('users/a',{n:{integerValue:'9223372036854775807'}})],nextPageToken:'p2'};
+ if(p===ROOT+'/users/missing/nested')return {documents:[doc('users/missing/nested/x')]};
+ if(p===ROOT+'/other')return {documents:[doc('other/b')]};
+ throw Error('unexpected mock');
+};
+test('Deployed rules separately compared, CRLF normalized',async()=>{let n=0;const r=await getRules(async()=>++n===1?release:ruleset,'hello\r\n');assert.equal(r.equal,true);assert.equal(n,2);});
+test('Different candidate rules detected',async()=>{let n=0;assert.equal((await getRules(async()=>++n===1?release:ruleset,'new')).equal,false);});
+test('Wrong release rejected',async()=>assert.rejects(getRules(async()=>({...release,rulesetName:'projects/other/rulesets/a'}),'x'),/Unexpected/));
+test('Recursive paginated snapshot includes descendants of missing parents, preserves integer strings',async()=>{const s=await snapshot(fake,time);assert.equal(s.summary.documents,3);assert.equal(s.summary.missingParents,1);assert.equal(JSON.parse(s.records[0]).fields.n.integerValue,'9223372036854775807');});
+test('Entry limit fails closed',async()=>assert.rejects(snapshot(fake,time,{...LIMITS,entries:1}),/entry limit/));
+test('Request limit fails closed',async()=>assert.rejects(snapshot(fake,time,{...LIMITS,requests:2}),/request\/time limit/));
+test('Byte limit fails closed',async()=>assert.rejects(snapshot(fake,time,{...LIMITS,bytes:10}),/byte limit/));
+test('Repeated page tokens rejected',async()=>assert.rejects(snapshot(async()=>({collectionIds:[],nextPageToken:'same'}),time),/Invalid page token/));
+test('Encrypted backup round trip; wrong password and tampered ciphertext rejected',()=>{const p='private example passphrase';const x={private:'student record'};const s=seal(x,p);assert.ok(!s.includes(x.private));assert.deepEqual(unseal(s,p),x);assert.throws(()=>unseal(s,'wrong password'));const t=JSON.parse(s);const b=Buffer.from(t.ciphertext,'base64');b[0]^=1;t.ciphertext=b.toString('base64');assert.throws(()=>unseal(JSON.stringify(t),p));});
+test('Short password rejected',()=>assert.throws(()=>seal({},'short'),/passphrase/));
+test('Wrong API host, project and mutation blocked before credentials',async()=>{const r=requestWith({getAccessToken(){throw Error('Unexpected token request');}});await assert.rejects(r('https://example.org/v1/projects/'+PROJECT+'/x'),/Unexpected API/);await assert.rejects(r('https://firestore.googleapis.com/v1/projects/other/x'),/Unexpected API/);await assert.rejects(r('https://firestore.googleapis.com/v1/projects/'+PROJECT+'/documents:commit',{}),/Write endpoint blocked/);});
+test('Emulator and wrong configured project rejected',()=>{assert.throws(()=>checkConfig('.', {FIRESTORE_EMULATOR_HOST:'localhost:8085'}),/emulator/);assert.throws(()=>checkConfig('.', {WASTEALTH_FIREBASE_PROJECT:'different'}),/Unexpected operator/);});

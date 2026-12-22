@@ -1,0 +1,12 @@
+project_id = "wastealth-student-verification"
+[functions.student-proof-upload]
+verify_jwt = false
+
+[functions.smart-campus-alerts]
+verify_jwt = false # cron secret is verified inside the function; not a client endpoint
+
+[functions.campus-automation]
+verify_jwt = false # only authenticated cron secret accepted inside the function
+
+[functions.public-item-upload]
+verify_jwt = false # Firebase JWT signature, audience, issuer and student eligibility verified inside

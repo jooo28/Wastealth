@@ -1,0 +1,10 @@
+'use strict';
+const {test}=require('node:test');const assert=require('node:assert/strict');const {validUid,validCase,decision,esc}=require('../moderation_policy.cjs');
+test('UID rejects paths and accepts Firebase-style IDs',()=>{assert(validUid('a_B-12'));assert(!validUid('../other'));assert(!validUid(''));});
+test('Canonical case types and target IDs',()=>{assert(validCase('context_chat_swap_a_b'));assert(validCase('lend_item_abc'));assert(!validCase('unknown_abc'));assert(!validCase('loan_a/b'));});
+test('Pending may enter review',()=>assert.equal(decision('pending','reviewing','Valid review note').status,'reviewing'));
+test('Reviewer can close pending or reviewing case',()=>{assert.equal(decision('pending','dismissed','No evidence found').status,'dismissed');assert.equal(decision('reviewing','resolved','Resolved by operator').status,'resolved');});
+test('Closed case cannot reopen or be rewritten',()=>{assert.throws(()=>decision('resolved','reviewing','Valid review note'));assert.throws(()=>decision('dismissed','resolved','Valid review note'));});
+test('Reject invalid or prototype states',()=>{assert.throws(()=>decision('toString','resolved','Valid review note'));assert.throws(()=>decision('pending','approved','Valid review note'));});
+test('Require bounded private reason for every decision',()=>{assert.throws(()=>decision('pending','resolved','short'));assert.throws(()=>decision('pending','resolved','a'.repeat(1001)));assert.equal(decision('pending','reviewing','  valid review note  ').note,'valid review note');});
+test('Escape HTML in user-provided reports',()=>assert.equal(esc('<script>"&\''),'&lt;script&gt;&quot;&amp;&#39;'));

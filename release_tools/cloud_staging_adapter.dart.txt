@@ -1,0 +1,50 @@
+// Optional Android staging-only adapter. Resolve official FlutterFire plugins
+// in a separate candidate first; not part of the default app compilation.
+import 'dart:async';
+import 'package:firebase_app_check/firebase_app_check.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:firebase_performance/firebase_performance.dart';
+import 'package:flutter/foundation.dart';
+
+class CloudStagingAdapter {
+  static bool _started = false;
+  static Future<void> start() async {
+    if (_started || kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    const target = String.fromEnvironment('WASTEALTH_CLOUD_STAGING_PROJECT');
+    const enabled = bool.fromEnvironment('WASTEALTH_CLOUD_STAGING');
+    const attest = bool.fromEnvironment('WASTEALTH_CLOUD_STAGING_APP_CHECK');
+    const reports = bool.fromEnvironment('WASTEALTH_CLOUD_STAGING_DIAGNOSTICS');
+    final actual = Firebase.app().options.projectId;
+    // Do not permit this synthetic-only adapter to target the existing live app.
+    if (!enabled || actual != target || (target == 'waste2wealth-bc2b1' || target == 'peeltexer') ||
+        !RegExp(r'^[a-z][a-z0-9-]{4,29}$').hasMatch(target) || target.startsWith('demo-')) {
+      await FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(false);
+      await FirebasePerformance.instance.setPerformanceCollectionEnabled(false);
+      return;
+    }
+    await FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(reports);
+    await FirebasePerformance.instance.setPerformanceCollectionEnabled(reports);
+    if (attest) {
+      await FirebaseAppCheck.instance.activate(
+        providerAndroid: const AndroidPlayIntegrityProvider(),
+      );
+    }
+    if (reports) {
+      final previous = FlutterError.onError;
+      FlutterError.onError = (details) {
+        if (previous == null) {
+          FlutterError.presentError(details);
+        } else {
+          previous(details);
+        }
+        // Do not transmit the actual exception text, route names, IDs or PII.
+        // Native reports and automatic network metrics still need privacy review.
+        unawaited(FirebaseCrashlytics.instance.recordError(
+          StateError('Synthetic staging framework exception'), StackTrace.empty,
+        ).catchError((Object _) {}));
+      };
+    }
+    _started = true;
+  }
+}

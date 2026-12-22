@@ -1,0 +1,135 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# Widget Preview related
+.widget_preview/
+
+# Industrial phase 5: keep local configuration, credentials and evidence private.
+# Already-tracked files are NOT untracked by these entries; review before git add.
+**/node_modules/
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+**/*.jks
+**/*.keystore
+**/*.p12
+**/*.pfx
+**/service-account*.json
+**/service_account*.json
+**/credentials*.json
+**/*-credentials.json
+**/*_credentials.json
+**/*.enc.json
+**/*.backup
+**/*.apk
+**/*.aab
+/android/key.properties
+/android/local.properties
+# Firebase platform config files: download them from the Firebase console into
+# your local checkout; never commit them (see android/app/google-services.json.example).
+# lib/firebase_options.dart stays tracked: the app cannot compile without it and
+# it holds only the public Android client key (restrict it; see FIX_REPORT.md).
+/android/app/google-services.json
+**/google-services.json
+!**/google-services.json.example
+/ios/Runner/GoogleService-Info.plist
+/macos/Runner/GoogleService-Info.plist
+**/GoogleService-Info.plist
+/wastealth.public.json
+/.firebaserc
+/supabase/.temp/
+/release-evidence/
+/private-backups/
+
+# Audit 2026-12: local tooling output and machine-specific files.
+hs_err_pid*.log
+replay_pid*.log
+**/Flutter/ephemeral/
+/.flutter-sdk/
+.vercel/
+/android/.gradle/
+/android/app/.cxx/
+*.backup
+/functions/tests/*.backup
+/android/.kotlin/
+
+# Release archives
+/dist/
+*.zip
+/android/build/
+
+# Public-release hardening (2026-12): credentials, signing material, local
+# tool state, backups and release artifacts that must never reach Git.
+**/key.properties
+**/*.p8
+**/*.mobileprovision
+**/*.ppk
+**/id_rsa*
+**/id_ed25519*
+**/*.env
+!**/*.env.example
+**/*firebase-adminsdk*.json
+**/*serviceAccount*.json
+**/*service-account*.json
+**/*service_account*.json
+**/.firebaserc
+.firebase/
+/firebase-export-*/
+**/.npmrc
+**/.netrc
+/supabase/.branches/
+**/supabase/.temp/
+**/*.bak
+**/*.dump
+**/*.sql.gz
+**/*.ipa
+**/*.dSYM/
+/release_tools/__pycache__/
+
+# Local-only QA credential probe
+supabase/functions/wastealth-qa-credential-probe/

@@ -1,0 +1,1910 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Spark client transaction checks. All linked documents must be
+    // committed together; getAfter() observes the transaction's final state.
+    function listingPath(id) {
+      return /databases/$(database)/documents/listings/$(id);
+    }
+    function orderPath(id) {
+      return /databases/$(database)/documents/orders/$(id);
+    }
+    function signedIn() { return request.auth != null; }
+    // Item photos (listings, lending, swap, campus). Only URLs produced by the
+    // protected `public-item-upload` Edge Function: a server-signed upload to
+    // the project's Cloudinary cloud with a random `wastealth_public_` ID.
+    // Checked on create only; existing documents are never re-validated.
+    // If the Cloudinary cloud changes, update the cloud name here and in the
+    // Edge Function secret CLOUDINARY_CLOUD_NAME together.
+    function trustedPhoto(u) {
+      return u is string && u.size() <= 300
+        && u.matches('^https://res[.]cloudinary[.]com/amt41zp1/image/upload/v[0-9]{1,12}/wastealth_public_[a-f0-9]{32}[.](jpg|jpeg|png|webp)$');
+    }
+    function studentApproved(uid) {
+      let path = /databases/$(database)/documents/student_verifications/$(uid);
+      return exists(path) && get(path).data.status == 'approved'
+        && get(path).data.get('validUntil', null) is timestamp
+        && get(path).data.validUntil > request.time;
+    }
+    function recentStudentAuth() {
+      return signedIn() && request.auth.token.auth_time is int
+        && request.auth.token.auth_time >= request.time.toMillis() / 1000 - 300
+        && request.auth.token.auth_time <= request.time.toMillis() / 1000
+        && studentApproved(request.auth.uid);
+    }
+    // Optional coordinated rollout. Presence of the Admin-only marker enables
+    // a single per-account quota across all three messaging collections.
+    function chatQuotaEnabled() {
+      return exists(/databases/$(database)/documents/runtime_controls/chat_quota_v1);
+    }
+    function quotaPath(uid) {
+      return /databases/$(database)/documents/chat_write_quota/$(uid);
+    }
+    function quotaMessagePath(d) {
+      return d.kind == 'market' ? /databases/$(database)/documents/conversations/$(d.threadId)/messages/$(d.messageId)
+        : d.kind == 'loan' ? /databases/$(database)/documents/lending_loans/$(d.threadId)/messages/$(d.messageId)
+        : /databases/$(database)/documents/campus_conversations/$(d.threadId)/messages/$(d.messageId);
+    }
+    function validChatQuota(d) {
+      return d.keys().hasAll(['kind','threadId','messageId','sentAt'])
+        && d.keys().hasOnly(['kind','threadId','messageId','sentAt'])
+        && d.kind in ['market','loan','context']
+        && d.threadId is string && d.threadId.matches('^[A-Za-z0-9_-]{1,400}$')
+        && d.messageId is string && d.messageId.matches('^[A-Za-z0-9_-]{1,100}$')
+        && d.sentAt == request.time && !exists(quotaMessagePath(d))
+        && getAfter(quotaMessagePath(d)).data.senderId == request.auth.uid
+        && getAfter(quotaMessagePath(d)).data.createdAt == request.time;
+    }
+    function chatQuotaAllows(kind,thread,mid) {
+      let q = getAfter(quotaPath(request.auth.uid)).data;
+      return q.kind == kind && q.threadId == thread && q.messageId == mid
+        && q.sentAt == request.time;
+    }
+    // Delegated operators use normal Firebase Auth, never Admin SDK credentials.
+    // The IAM-only marker enables rollout after isolated emulator/staging tests.
+    function delegatedRole(role) {
+      let path = /databases/$(database)/documents/operator_roles/$(request.auth.uid);
+      let d = get(path).data;
+      return signedIn()
+        && request.auth.token.auth_time is int
+        && request.auth.token.auth_time >= request.time.toMillis() / 1000 - 300
+        && request.auth.token.auth_time <= request.time.toMillis() / 1000
+        && exists(/databases/$(database)/documents/runtime_controls/delegated_ops_v1)
+        && d.enabled == true && d.role == role
+        && d.expiresAt is timestamp && d.expiresAt > request.time;
+    }
+    match /operator_roles/{uid} { allow read, write: if false; }
+    function delegatedCasePath(uid,id) {
+      return /databases/$(database)/documents/moderation_cases/$(uid)/moderation_case_entries/$(id);
+    }
+    function delegatedDecisionPath(uid,id,status) {
+      return /databases/$(database)/documents/moderation_cases/$(uid)/moderation_case_entries/$(id)/operator_decisions/$(status);
+    }
+    function canReadModerationCase(d) {
+      return delegatedRole('moderator') || (d.category == 'dispute' && delegatedRole('dispute_reviewer'));
+    }
+    function canTriageModerationCase(d,next) {
+      return delegatedRole('moderator') || (d.category == 'dispute' && d.status == 'pending' && next == 'reviewing' && delegatedRole('dispute_reviewer'));
+    }
+    function allowedCaseTransition(before,after) {
+      return (before == 'pending' && after in ['reviewing','resolved','dismissed'])
+        || (before == 'reviewing' && after in ['resolved','dismissed']);
+    }
+    function validDelegatedDecision(d,before,after) {
+      return d.keys().hasAll(['operatorUid','previousStatus','nextStatus','note','createdAt'])
+        && d.keys().hasOnly(['operatorUid','previousStatus','nextStatus','note','createdAt'])
+        && d.operatorUid == request.auth.uid
+        && d.previousStatus == before && d.nextStatus == after
+        && allowedCaseTransition(before,after)
+        && d.note is string && d.note.size() >= 10 && d.note.size() <= 1000
+        && d.createdAt == request.time;
+    }
+    // Review acknowledgement is not deletion, approval of deletion or a change
+    // to the applicant's original pending request. No private profile is copied.
+    match /account_erasure_jobs/{uid} { allow read, write: if false; }
+    match /account_removal_reviews/{uid} {
+      allow get: if delegatedRole('privacy_reviewer');
+      allow list, update, delete: if false;
+      allow create: if delegatedRole('privacy_reviewer') && request.auth.uid != uid
+        && get(/databases/$(database)/documents/account_deletion_requests/$(uid)).data.status == 'pending'
+        && request.resource.data.keys().hasAll(['operatorUid','status','reviewedAt','requestTimestamp'])
+        && request.resource.data.keys().hasOnly(['operatorUid','status','reviewedAt','requestTimestamp'])
+        && request.resource.data.operatorUid == request.auth.uid
+        && request.resource.data.status == 'manual_followup_required'
+        && request.resource.data.requestTimestamp is timestamp
+        && request.resource.data.requestTimestamp == get(/databases/$(database)/documents/account_deletion_requests/$(uid)).data.requestedAt
+        && request.resource.data.reviewedAt == request.time;
+    }
+    // Intake is separate from destructive account deletion. No approval is
+    // required to request removal, but recent Firebase auth is mandatory.
+    match /account_deletion_requests/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || delegatedRole('privacy_reviewer'));
+      allow list: if delegatedRole('privacy_reviewer') && request.query.limit <= 25;
+      allow update, delete: if false;
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.auth.token.auth_time is int
+        && request.auth.token.auth_time >= request.time.toMillis() / 1000 - 300
+        && request.auth.token.auth_time <= request.time.toMillis() / 1000
+        && request.resource.data.keys().hasAll(['status','requestedAt'])
+        && request.resource.data.keys().hasOnly(['status','requestedAt'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.requestedAt == request.time;
+    }
+    match /runtime_ui_flags/{id} {
+      allow get: if signedIn() && id == 'current';
+      allow list, write: if false;
+    }
+    match /runtime_controls/{id} { allow read, write: if false; }
+    match /chat_write_quota/{uid} {
+      allow read, delete: if false;
+      allow create: if signedIn() && request.auth.uid == uid && validChatQuota(request.resource.data);
+      allow update: if signedIn() && request.auth.uid == uid && validChatQuota(request.resource.data)
+        && resource.data.sentAt is timestamp && request.time >= resource.data.sentAt + duration.value(2,'s');
+    }
+    // Optional staged per-account publication cooldown across five create paths.
+    // A quota document must point to exactly one new document in the same commit.
+    function publicationQuotaPath(uid) {
+      return /databases/$(database)/documents/publication_write_quota/$(uid);
+    }
+    function publicationTarget(d) {
+      return /databases/$(database)/documents/$(d.channel)/$(d.targetId);
+    }
+    function publicationAllowed(channel,id) {
+      let q = getAfter(publicationQuotaPath(request.auth.uid)).data;
+      return q.channel == channel && q.targetId == id && q.publishedAt == request.time;
+    }
+    function publicationGate(channel,id) {
+      return !exists(/databases/$(database)/documents/runtime_controls/publication_quota_v1)
+        || publicationAllowed(channel,id);
+    }
+    function validPublicationQuota(d) {
+      return d.keys().hasAll(['channel','targetId','publishedAt'])
+        && d.keys().hasOnly(['channel','targetId','publishedAt'])
+        && d.channel in ['listings','lending_items','swap_items','campus_posts','lending_wanted']
+        && d.targetId is string && d.targetId.matches('^[A-Za-z0-9_-]{1,100}$')
+        && d.publishedAt == request.time && !exists(publicationTarget(d))
+        && getAfter(publicationTarget(d)).data.get(d.channel == 'listings' ? 'sellerId' : 'ownerId', '') == request.auth.uid
+        && getAfter(publicationTarget(d)).data.createdAt == request.time;
+    }
+    match /publication_write_quota/{uid} {
+      allow read, delete: if false;
+      allow create: if recentStudentAuth() && request.auth.uid == uid
+        && validPublicationQuota(request.resource.data);
+      allow update: if recentStudentAuth() && request.auth.uid == uid
+        && resource.data.publishedAt is timestamp
+        && request.time >= resource.data.publishedAt + duration.value(5,'s')
+        && validPublicationQuota(request.resource.data);
+    }
+    // Staged cross-workspace request/offer quota. This deliberately does not
+    // throttle multi-item checkout or necessary cancellation/return actions.
+    function interactionQuotaPath(uid) {
+      return /databases/$(database)/documents/interaction_write_quota/$(uid);
+    }
+    function interactionTarget(d) {
+      return d.kind == 'swap' ? /databases/$(database)/documents/swap_offers/$(d.targetId)
+        : d.kind == 'loan' ? /databases/$(database)/documents/lending_loans/$(d.targetId)
+        : d.kind == 'claim' ? /databases/$(database)/documents/campus_posts/$(d.targetId)/claims/$(request.auth.uid)
+        : /databases/$(database)/documents/campus_sos/$(d.targetId)/offers/$(request.auth.uid);
+    }
+    function interactionAllowed(kind,id) {
+      let q = getAfter(interactionQuotaPath(request.auth.uid)).data;
+      return q.kind == kind && q.targetId == id && q.createdAt == request.time;
+    }
+    function interactionGate(kind,id) {
+      return !exists(/databases/$(database)/documents/runtime_controls/interaction_quota_v1)
+        || interactionAllowed(kind,id);
+    }
+    function validInteractionQuota(d) {
+      return d.keys().hasAll(['kind','targetId','createdAt'])
+        && d.keys().hasOnly(['kind','targetId','createdAt'])
+        && d.kind in ['swap','loan','claim','help'] && d.targetId is string
+        && d.targetId.matches('^[A-Za-z0-9_-]{1,100}$') && d.createdAt == request.time
+        && !exists(interactionTarget(d))
+        && getAfter(interactionTarget(d)).data.get(d.kind == 'swap' ? 'proposerId' : d.kind == 'loan' ? 'borrowerId' : d.kind == 'claim' ? 'applicantId' : 'helperId','') == request.auth.uid
+        && getAfter(interactionTarget(d)).data.createdAt == request.time;
+    }
+    match /interaction_write_quota/{uid} {
+      allow read, delete: if false;
+      allow create: if campusApproved() && request.auth.uid == uid && validInteractionQuota(request.resource.data);
+      allow update: if campusApproved() && request.auth.uid == uid && validInteractionQuota(request.resource.data)
+        && resource.data.createdAt is timestamp && request.time >= resource.data.createdAt + duration.value(3,'s');
+    }
+    match /student_verifications/{uid} {
+      function validSubmission() {
+        let d = request.resource.data;
+        return signedIn() && request.auth.uid == uid
+          && d.keys().hasOnly(['studentName','studentId','department','batch','session','proofPath','submissionId','status','submittedAt'])
+          // Name as printed on the ID card. Optional for older app builds; the
+          // reviewer still records an independently verified name on approval.
+          && (!('studentName' in d) || (d.studentName is string
+            && d.studentName.size() >= 2 && d.studentName.size() <= 120))
+          && d.studentId is string && d.studentId.matches('^[A-Z0-9-]{1,40}$')
+          && d.department is string && d.department.size() > 0 && d.department.size() <= 120
+          && d.batch is string && d.batch.size() > 0 && d.batch.size() <= 40
+          && d.session is string && d.session.size() > 0 && d.session.size() <= 40
+          && d.submissionId is string && d.submissionId.matches('^[A-Za-z0-9]{20}$')
+          && d.proofPath == 'student_id_proofs/' + uid + '/' + d.submissionId + '.jpg'
+          && d.status == 'pending' && d.submittedAt == request.time;
+      }
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, delete: if false;
+      allow create: if validSubmission();
+      allow update: if validSubmission() && (resource.data.status in ['rejected','revoked']
+        || (resource.data.status == 'approved' && resource.data.validUntil <= request.time))
+        && request.resource.data.submissionId != resource.data.submissionId;
+    }
+    match /student_id_registry/{id} { allow read, write: if false; }
+    // Phase 3: private operator audit trails; Admin SDK/IAM only.
+    match /student_review_audit/{id} { allow read, write: if false; }
+    match /student_session_audit/{id} { allow read, write: if false; }
+
+    // Admin-only academic projection; never contains a proof path or contacts.
+    function verificationPath(uid) {
+      return /databases/$(database)/documents/student_verifications/$(uid);
+    }
+    function academicConsentPath(uid) {
+      return /databases/$(database)/documents/student_academic_consent/$(uid);
+    }
+    function currentAcademic(uid, submission) {
+      return studentApproved(uid)
+        && get(verificationPath(uid)).data.submissionId == submission;
+    }
+    match /student_academic_profiles/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || (
+        currentAcademic(uid, resource.data.submissionId)
+        && resource.data.validUntil > request.time
+        && studentApproved(request.auth.uid)
+        && exists(academicConsentPath(uid))
+        && get(academicConsentPath(uid)).data.submissionId == resource.data.submissionId));
+      allow list, create, update, delete: if false;
+    }
+    match /student_academic_consent/{uid} {
+      allow get, delete: if signedIn() && request.auth.uid == uid;
+      allow list: if false;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['submissionId','updatedAt'])
+        && request.resource.data.submissionId is string
+        && currentAcademic(uid, request.resource.data.submissionId)
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // Phase 4: only a trusted Admin SDK operator can publish aggregates.
+    // No academic ID, names, review text or transaction IDs in this projection.
+    match /student_trust_passports/{uid} {
+      allow get: if signedIn() && studentApproved(request.auth.uid)
+        && currentAcademic(uid, resource.data.submissionId)
+        && resource.data.version == 1 && resource.data.asOf is timestamp
+        && resource.data.asOf <= request.time
+        && resource.data.asOf + duration.value(7,'d') > request.time;
+      allow list, create, update, delete: if false;
+    }
+    match /trust_worker/{doc} { allow read, write: if false; }
+
+    // Phase 5.4A: private moderation intake, report quota and bilateral chat blocking.
+    function blockPath(uid, peer) {
+      return /databases/$(database)/documents/student_blocks/$(uid)/peers/$(peer);
+    }
+    function chatPairClear(a, b) {
+      return a is string && b is string && a != b
+        && !exists(blockPath(a,b)) && !exists(blockPath(b,a));
+    }
+    match /student_blocks/{uid}/peers/{peer} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list: if signedIn() && request.auth.uid == uid && request.query.limit <= 50;
+      allow create: if campusApproved() && request.auth.uid == uid && uid != peer
+        && peer.matches('^[A-Za-z0-9_-]{1,128}$')
+        && exists(/databases/$(database)/documents/student_verifications/$(peer))
+        && request.resource.data.keys().hasOnly(['createdAt'])
+        && request.resource.data.createdAt == request.time;
+      allow delete: if signedIn() && request.auth.uid == uid;
+      allow update: if false;
+    }
+    function moderationEntry(uid,id) {
+      return /databases/$(database)/documents/moderation_cases/$(uid)/moderation_case_entries/$(id);
+    }
+    function moderationQuota(uid) {
+      return /databases/$(database)/documents/moderation_quota/$(uid);
+    }
+    function moderationTarget(kind,id) {
+      return kind == 'student' ? /databases/$(database)/documents/student_verifications/$(id)
+        : kind == 'listing' ? listingPath(id)
+        : kind == 'lend_item' ? /databases/$(database)/documents/lending_items/$(id)
+        : kind == 'swap_item' ? /databases/$(database)/documents/swap_items/$(id)
+        : kind == 'swap' ? /databases/$(database)/documents/swap_offers/$(id)
+        : kind == 'loan' ? /databases/$(database)/documents/lending_loans/$(id)
+        : kind == 'order' ? orderPath(id)
+        : kind == 'campus' ? /databases/$(database)/documents/campus_posts/$(id)
+        : kind == 'sos' ? /databases/$(database)/documents/campus_sos/$(id)
+        : kind == 'chat' ? /databases/$(database)/documents/conversations/$(id)
+        : contextThread(id);
+    }
+    function moderationTargetAllowed(d) {
+      let p = get(moderationTarget(d.kind,d.targetId)).data;
+      let u = request.auth.uid;
+      return p != null && ((d.kind == 'student' && d.targetId != u)
+        || (d.kind == 'listing' && p.sellerId != u)
+        || (d.kind in ['lend_item','swap_item'] && p.ownerId != u)
+        || (d.kind == 'swap' && (u == p.ownerId || u == p.proposerId))
+        || (d.kind == 'loan' && (u == p.lenderId || u == p.borrowerId))
+        || (d.kind == 'order' && (u == p.buyerId || u == p.sellerId))
+        || (d.kind in ['campus','sos'] && (d.category != 'dispute' ? p.ownerId != u || p.selectedUid == u :
+            p.selectedUid is string && p.selectedUid.size() > 0 && (u == p.ownerId || u == p.selectedUid)))
+        || (d.kind in ['chat','context_chat'] && u in p.participantIds));
+    }
+    function validModerationCase(d,id) {
+      return d.keys().hasAll(['kind','targetId','category','reason','status','createdAt'])
+        && d.keys().hasOnly(['kind','targetId','category','reason','status','createdAt'])
+        && d.kind in ['student','listing','lend_item','swap_item','swap','loan','order','campus','sos','chat','context_chat']
+        && d.targetId is string && d.targetId.matches('^[A-Za-z0-9_-]{1,180}$')
+        && id == d.kind + '_' + d.targetId
+        && d.category in ['spam','harassment','fraud','unsafe','dispute','other']
+        && (d.category != 'dispute' || d.kind in ['swap','loan','order','campus','sos'])
+        && d.reason is string && d.reason.size() >= 10 && d.reason.size() <= 1000
+        && d.status == 'pending' && d.createdAt == request.time
+        && moderationTargetAllowed(d);
+    }
+    match /moderation_cases/{uid}/moderation_case_entries/{id} {
+      allow get: if signedIn() && (request.auth.uid == uid || canReadModerationCase(resource.data));
+      allow list: if signedIn() && (request.auth.uid == uid || canReadModerationCase(resource.data)) && request.query.limit <= 30;
+      allow create: if campusApproved() && request.auth.uid == uid
+        && validModerationCase(request.resource.data,id)
+        && getAfter(moderationQuota(uid)).data.lastCaseId == id
+        && getAfter(moderationQuota(uid)).data.updatedAt == request.time;
+      allow update: if canTriageModerationCase(resource.data,request.resource.data.status) && request.auth.uid != uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedAt'])
+        && request.resource.data.reviewedAt == request.time
+        && allowedCaseTransition(resource.data.status,request.resource.data.status)
+        && !exists(delegatedDecisionPath(uid,id,request.resource.data.status))
+        && validDelegatedDecision(getAfter(delegatedDecisionPath(uid,id,request.resource.data.status)).data,
+          resource.data.status,request.resource.data.status);
+      allow delete: if false;
+      match /operator_decisions/{status} {
+        allow get: if canReadModerationCase(get(delegatedCasePath(uid,id)).data);
+        allow list, update, delete: if false;
+        allow create: if canTriageModerationCase(get(delegatedCasePath(uid,id)).data,status) && request.auth.uid != uid
+          && validDelegatedDecision(request.resource.data,get(delegatedCasePath(uid,id)).data.status,status)
+          && getAfter(delegatedCasePath(uid,id)).data.status == status
+          && getAfter(delegatedCasePath(uid,id)).data.reviewedAt == request.time;
+      }
+    }
+    match /moderation_quota/{uid} {
+      function validQuota() {
+        let d = request.resource.data;
+        return campusApproved() && request.auth.uid == uid
+          && d.keys().hasAll(['windowStart','count','lastCaseId','updatedAt'])
+          && d.keys().hasOnly(['windowStart','count','lastCaseId','updatedAt'])
+          && d.lastCaseId is string && d.lastCaseId.matches('^[A-Za-z0-9_-]{1,200}$')
+          && d.windowStart is timestamp && d.count is int && d.count >= 1 && d.count <= 5
+          && d.updatedAt == request.time
+          && !exists(moderationEntry(uid,d.lastCaseId))
+          && getAfter(moderationEntry(uid,d.lastCaseId)).data.createdAt == request.time;
+      }
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create: if validQuota() && request.resource.data.count == 1
+        && request.resource.data.windowStart == request.time;
+      allow update: if validQuota() && (
+        (request.time < resource.data.windowStart + duration.value(24,'h')
+          && request.resource.data.windowStart == resource.data.windowStart
+          && request.resource.data.count == resource.data.count + 1)
+        || (request.time >= resource.data.windowStart + duration.value(24,'h')
+          && request.resource.data.windowStart == request.time && request.resource.data.count == 1));
+      allow list, delete: if false;
+    }
+    match /moderation_audit/{id} { allow read, write: if false; }
+
+    // Phase 5.4: committed PIN attempt before confirmation. Wrong guesses
+    // consume quota even if the subsequent transaction is rejected.
+    function pinAttemptPath(uid,kind,stage,id) {
+      return /databases/$(database)/documents/pin_attempts/$(uid)/stages/$(kind + '_' + stage + '_' + id);
+    }
+    function pinPermit(kind,stage,id,value) {
+      let a = get(pinAttemptPath(request.auth.uid,kind,stage,id)).data;
+      return a.guess == value && a.updatedAt is timestamp && a.updatedAt <= request.time
+        && request.time < a.updatedAt + duration.value(2,'m');
+    }
+    function pinStageAllowed(d) {
+      let p = get(moderationTarget(d.kind,d.sourceId)).data;
+      let u = request.auth.uid;
+      return (d.kind == 'loan' && ((d.stage == 'handover' && p.status == 'handover' && u == p.borrowerId)
+          || (d.stage == 'return' && p.status == 'returning' && u == p.lenderId))
+          && exists(lendCode(d.sourceId,d.stage)))
+        || (d.kind == 'campus' && d.stage == 'receipt' && p.status == 'handed'
+          && u == campusReceiver(p) && campusBothApproved(p) && exists(campusCodePath(d.sourceId)))
+        || (d.kind == 'swap' && p.status == 'accepted' && swapBoth(p)
+          && ((d.stage == 'owner' && u == p.ownerId && !p.ownerConfirmed)
+          || (d.stage == 'proposer' && u == p.proposerId && !p.proposerConfirmed))
+          && exists(swapCode(d.sourceId,d.stage == 'owner' ? 'proposer' : 'owner')));
+    }
+    match /pin_attempts/{uid}/stages/{key} {
+      function validAttempt() {
+        let d = request.resource.data;
+        return signedIn() && request.auth.uid == uid
+          && d.keys().hasAll(['kind','sourceId','stage','guess','count','windowStart','updatedAt'])
+          && d.keys().hasOnly(['kind','sourceId','stage','guess','count','windowStart','updatedAt'])
+          && d.kind in ['loan','campus','swap'] && swapId(d.sourceId)
+          && d.stage in ['handover','return','receipt','owner','proposer']
+          && key == d.kind + '_' + d.stage + '_' + d.sourceId
+          && d.guess is string && (d.kind == 'swap' ? d.guess.matches('^[0-9]{16}$') : d.guess.matches('^[0-9]{12}$'))
+          && d.count is int && d.count >= 1 && d.count <= 5 && d.windowStart is timestamp
+          && d.updatedAt == request.time && pinStageAllowed(d);
+      }
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create: if validAttempt() && request.resource.data.count == 1 && request.resource.data.windowStart == request.time;
+      allow update: if validAttempt() && (
+        (request.time < resource.data.windowStart + duration.value(15,'m')
+          && request.resource.data.windowStart == resource.data.windowStart
+          && request.resource.data.count == resource.data.count + 1)
+        || (request.time >= resource.data.windowStart + duration.value(15,'m')
+          && request.resource.data.windowStart == request.time && request.resource.data.count == 1));
+      allow list, delete: if false;
+    }
+
+    // Phase 5.2: canonical transaction-scoped messaging. No arbitrary peers,
+    // client-generated notifications, or editable message previews.
+    function contextSource(kind, id) {
+      return kind == 'swap' ? /databases/$(database)/documents/swap_offers/$(id)
+        : kind == 'campus' ? /databases/$(database)/documents/campus_posts/$(id)
+        : /databases/$(database)/documents/campus_sos/$(id);
+    }
+    function contextParty(d) {
+      let p = get(contextSource(d.kind,d.sourceId)).data;
+      let other = d.kind == 'swap' ? p.proposerId : p.selectedUid;
+      return d.kind in ['swap','campus','sos'] && p.ownerId is string
+        && other is string && other.size() > 0 && p.ownerId != other
+        && d.participantIds == [p.ownerId,other]
+        && request.auth.uid in d.participantIds
+        && studentApproved(p.ownerId) && studentApproved(other);
+    }
+    function contextThread(id) {
+      return /databases/$(database)/documents/campus_conversations/$(id);
+    }
+    function contextMessage(id, mid) {
+      return /databases/$(database)/documents/campus_conversations/$(id)/messages/$(mid);
+    }
+    function contextEnvelope(d,id) {
+      return d.keys().hasAll(['kind','sourceId','participantIds','lastMessageId','lastMessage','lastSenderId','lastMessageAt'])
+        && d.keys().hasOnly(['kind','sourceId','participantIds','lastMessageId','lastMessage','lastSenderId','lastMessageAt'])
+        && d.kind in ['swap','campus','sos'] && swapId(d.sourceId)
+        && id == d.kind + '_' + d.sourceId
+        && d.participantIds is list && d.participantIds.size() == 2
+        && d.lastMessageId is string && d.lastMessageId.matches('^[A-Za-z0-9]{20}$')
+        && lendText(d.lastMessage,2000) && d.lastSenderId == request.auth.uid
+        && d.lastMessageAt == request.time && contextParty(d)
+        && chatPairClear(d.participantIds[0],d.participantIds[1]);
+    }
+    function contextPreview(id,d) {
+      let path = contextMessage(id,d.lastMessageId);
+      let m = getAfter(path).data;
+      return !exists(path) && m.senderId == request.auth.uid
+        && m.text == d.lastMessage && m.createdAt == request.time;
+    }
+    // A direct get for a not-yet-created thread must authorize against the
+    // canonical transaction, since resource.data is absent. Never grant a
+    // collection query this exception. Strip only the first kind prefix so
+    // existing source IDs containing underscores remain valid.
+    function contextMissingParty(id) {
+      let kind = id.split('_')[0];
+      let sourceId = id.replace('^(swap|campus|sos)_','');
+      let p = get(contextSource(kind,sourceId)).data;
+      let other = kind == 'swap' ? p.proposerId : p.selectedUid;
+      return p.ownerId is string && other is string && other.size() > 0
+        && p.ownerId != other && request.auth.uid in [p.ownerId,other]
+        && studentApproved(p.ownerId) && studentApproved(other);
+    }
+    match /campus_conversations/{id} {
+      // Bounded inbox; only own threads. Message reads additionally check the
+      // current source and both participants' verification.
+      allow get: if campusApproved() && (
+        (resource != null && request.auth.uid in resource.data.participantIds)
+        || (resource == null && id.matches('^(swap|campus|sos)_[A-Za-z0-9_-]{1,100}$')
+          && contextMissingParty(id)));
+      allow list: if campusApproved() && request.auth.uid in resource.data.participantIds
+        && request.query.limit <= 40;
+      allow create: if signedIn() && contextEnvelope(request.resource.data,id)
+        && contextPreview(id,request.resource.data);
+      allow update: if signedIn() && contextEnvelope(request.resource.data,id)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessageId','lastMessage','lastSenderId','lastMessageAt'])
+        && (resource.data.lastSenderId != request.auth.uid || request.time >= resource.data.lastMessageAt + duration.value(2,'s'))
+        && contextPreview(id,request.resource.data);
+      allow delete: if false;
+      match /messages/{mid} {
+        allow get: if signedIn() && contextParty(get(contextThread(id)).data);
+        allow list: if signedIn() && contextParty(get(contextThread(id)).data) && request.query.limit <= 100;
+        allow create: if signedIn() && mid.matches('^[A-Za-z0-9]{20}$')
+          && request.resource.data.keys().hasAll(['senderId','text','createdAt'])
+          && request.resource.data.keys().hasOnly(['senderId','text','createdAt'])
+          && request.resource.data.senderId == request.auth.uid
+          && lendText(request.resource.data.text,2000) && request.resource.data.createdAt == request.time
+          && contextParty(getAfter(contextThread(id)).data)
+          && getAfter(contextThread(id)).data.lastMessageId == mid
+          && getAfter(contextThread(id)).data.lastMessageAt == request.time
+          && (!chatQuotaEnabled() || chatQuotaAllows('context',id,mid));
+        allow update, delete: if false;
+      }
+      match /read_state/{uid} {
+        allow get: if campusApproved() && request.auth.uid == uid
+          && uid in get(contextThread(id)).data.participantIds;
+        allow create, update: if campusApproved() && request.auth.uid == uid
+          && uid in get(contextThread(id)).data.participantIds
+          && request.resource.data.keys().hasOnly(['readAt'])
+          && request.resource.data.readAt is timestamp
+          && request.resource.data.readAt <= request.time
+          && request.resource.data.readAt <= get(contextThread(id)).data.lastMessageAt
+          && (resource == null || request.resource.data.readAt >= resource.data.readAt);
+        allow list, delete: if false;
+      }
+    }
+
+    // Phase 5.1: the document ID is the shared registered inventory ID.
+    // An inactive copy may remain for history; completed transfers never free it.
+    // Lost/found records are not transferable inventory. All checks use final
+    // batch state, so concurrent publication/reactivation cannot bypass the gate.
+    // existsAfter() guards every lookup: get()/getAfter() on a missing
+    // document is an evaluation error (deny), never a null value.
+    function saleClosed(d, uid) {
+      return d.sellerId == uid && d.status == 'inactive'
+        && d.get('initialQuantity', null) is number && d.initialQuantity > 0
+        && d.get('availableQuantity', null) == d.initialQuantity;
+    }
+    function lendClosed(d, uid) { return d.ownerId == uid && d.available == false && d.activeLoanId == ''; }
+    function swapClosed(d, uid) { return d.ownerId == uid && d.status == 'withdrawn' && d.swapId == ''; }
+    function campusClosed(d, uid) {
+      return d.ownerId == uid && d.kind in ['giveaway','kit'] && d.status == 'cancelled';
+    }
+    function sharedSaleFree(id, uid) {
+      return !existsAfter(listingPath(id)) || saleClosed(getAfter(listingPath(id)).data, uid);
+    }
+    function sharedLendFree(id, uid) {
+      return !existsAfter(lendItem(id)) || lendClosed(getAfter(lendItem(id)).data, uid);
+    }
+    function sharedSwapFree(id, uid) {
+      return !existsAfter(swapItem(id)) || swapClosed(getAfter(swapItem(id)).data, uid);
+    }
+    function sharedCampusFree(id, uid) {
+      return !existsAfter(campusPath(id)) || campusClosed(getAfter(campusPath(id)).data, uid);
+    }
+    function sharedModeClear(id, uid, mode) {
+      return (mode == 'sale' || sharedSaleFree(id,uid))
+        && (mode == 'lend' || sharedLendFree(id,uid))
+        && (mode == 'swap' || sharedSwapFree(id,uid))
+        && (mode == 'campus' || sharedCampusFree(id,uid));
+    }
+
+    // Phase 3: standalone swap inventory and private, versioned agreements.
+    function swapItem(id) { return /databases/$(database)/documents/swap_items/$(id); }
+    function swapOffer(id) { return /databases/$(database)/documents/swap_offers/$(id); }
+    function swapCode(id,role) { return /databases/$(database)/documents/swap_offers/$(id)/codes/$(role); }
+    function swapReceipt(id,role) { return /databases/$(database)/documents/swap_offers/$(id)/receipts/$(role); }
+    function swapRole(o) { return request.auth.uid == o.ownerId ? 'owner' : 'proposer'; }
+    function swapParty(o) { return signedIn() && (request.auth.uid == o.ownerId || request.auth.uid == o.proposerId); }
+    function swapBoth(o) { return studentApproved(o.ownerId) && studentApproved(o.proposerId); }
+    function swapTerms(d) {
+      return d.cash is int && d.cash >= 0 && d.cash <= 1000000
+        && ((d.cash == 0 && d.payer == 'none') || (d.cash > 0 && d.payer in ['owner','proposer']));
+    }
+    function swapId(v) { return v is string && v.matches('^[A-Za-z0-9_-]{1,100}$'); }
+    function swapOpenItem(id,uid) {
+      let d = get(swapItem(id)).data;
+      return d.ownerId == uid && d.status == 'open' && d.swapId == '';
+    }
+    function swapAfterItem(item,id,status) {
+      let d = getAfter(swapItem(item)).data;
+      return d.status == status && d.swapId == (status == 'reserved' ? id : '');
+    }
+    function swapLinked(o,item,uid) {
+      return (o.ownerItem == item && o.ownerId == uid) || (o.proposerItem == item && o.proposerId == uid);
+    }
+    match /swap_items/{id} {
+      function validNew(d) {
+        return d.keys().hasOnly(['ownerId','title','description','wanted','condition','location','imageUrl','estimatedValue','status','swapId','createdAt','updatedAt'])
+          && d.ownerId == request.auth.uid && campusText(d.title,120) && campusText(d.description,1500)
+          && campusText(d.wanted,300) && campusText(d.condition,100) && campusText(d.location,120)
+          && d.imageUrl is string && (d.imageUrl == '' || trustedPhoto(d.imageUrl))
+          && d.estimatedValue is int && d.estimatedValue >= 0 && d.estimatedValue <= 1000000
+          && d.status == 'open' && d.swapId == '' && d.createdAt == request.time && d.updatedAt == request.time;
+      }
+      function reserve(d) {
+        let o = getAfter(swapOffer(d.swapId)).data;
+        return resource.data.status == 'open' && resource.data.swapId == '' && d.status == 'reserved'
+          && swapId(d.swapId) && o.status == 'accepted' && swapParty(o)
+          && swapLinked(o,id,resource.data.ownerId)
+          && get(swapOffer(d.swapId)).data.status == 'pending'
+          && sharedModeClear(id,resource.data.ownerId,'swap');
+      }
+      function release(d) {
+        let o = getAfter(swapOffer(resource.data.swapId)).data;
+        return resource.data.status == 'reserved' && d.swapId == '' && swapParty(o)
+          && swapLinked(o,id,resource.data.ownerId)
+          && get(swapOffer(resource.data.swapId)).data.status == 'accepted'
+          && ((o.status == 'completed' && d.status == 'swapped') || (o.status == 'cancelled' && d.status == 'open'));
+      }
+      allow get: if campusApproved();
+      allow list: if campusApproved() && request.query.limit <= 30;
+      allow create: if recentStudentAuth() && swapId(id) && validNew(request.resource.data)
+        && sharedModeClear(id,request.auth.uid,'swap')
+        && publicationGate('swap_items',id);
+      allow update: if campusApproved() && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','swapId','updatedAt'])
+        && ((resource.data.ownerId == request.auth.uid && resource.data.status == 'open'
+          && resource.data.swapId == '' && request.resource.data.status == 'withdrawn' && request.resource.data.swapId == '')
+          || (request.resource.data.status == 'reserved' && reserve(request.resource.data))
+          || (resource.data.status == 'reserved' && release(request.resource.data)));
+      allow delete: if false;
+    }
+    match /swap_offers/{id} {
+      function validNew(d) {
+        return d.keys().hasOnly(['ownerId','proposerId','ownerItem','proposerItem','cash','payer','note','revision','turnUid','status','ownerConfirmed','proposerConfirmed','createdAt','updatedAt'])
+          && d.proposerId == request.auth.uid && d.ownerId is string && d.ownerId != d.proposerId
+          && swapId(d.ownerItem) && swapId(d.proposerItem) && d.ownerItem != d.proposerItem
+          && swapOpenItem(d.ownerItem,d.ownerId) && swapOpenItem(d.proposerItem,d.proposerId)
+          && studentApproved(d.ownerId) && swapTerms(d) && d.note is string && d.note.size() <= 500
+          && d.revision == 1 && d.turnUid == d.ownerId && d.status == 'pending'
+          && d.ownerConfirmed == false && d.proposerConfirmed == false && d.createdAt == request.time && d.updatedAt == request.time;
+      }
+      function counter(d,o) {
+        return o.status == 'pending' && d.status == 'pending' && request.auth.uid == o.turnUid
+          && d.diff(o).affectedKeys().hasOnly(['cash','payer','note','revision','turnUid','updatedAt'])
+          && d.revision == o.revision + 1 && d.revision <= 20 && d.turnUid == (o.turnUid == o.ownerId ? o.proposerId : o.ownerId)
+          && swapTerms(d) && d.note is string && d.note.size() <= 500;
+      }
+      function accept(d,o) {
+        return o.status == 'pending' && d.status == 'accepted' && request.auth.uid == o.turnUid
+          && d.diff(o).affectedKeys().hasOnly(['status','updatedAt'])
+          && swapOpenItem(o.ownerItem,o.ownerId) && swapOpenItem(o.proposerItem,o.proposerId)
+          && swapAfterItem(o.ownerItem,id,'reserved') && swapAfterItem(o.proposerItem,id,'reserved');
+      }
+      function close(d,o) {
+        return d.diff(o).affectedKeys().hasOnly(['status','updatedAt'])
+          && ((o.status == 'pending' && (d.status == 'cancelled' || (d.status == 'rejected' && request.auth.uid == o.turnUid)))
+          || (o.status == 'accepted' && d.status == 'cancelled' && !o.ownerConfirmed && !o.proposerConfirmed
+            && swapAfterItem(o.ownerItem,id,'open') && swapAfterItem(o.proposerItem,id,'open')));
+      }
+      function confirm(d,o) {
+        let role = swapRole(o);
+        let receipt = getAfter(swapReceipt(id,role)).data;
+        return o.status == 'accepted' && receipt.receiverId == request.auth.uid && receipt.createdAt == request.time
+          && ((role == 'owner' && !o.ownerConfirmed && d.ownerConfirmed == true
+            && d.diff(o).affectedKeys().hasOnly(['ownerConfirmed','status','updatedAt']))
+          || (role == 'proposer' && !o.proposerConfirmed && d.proposerConfirmed == true
+            && d.diff(o).affectedKeys().hasOnly(['proposerConfirmed','status','updatedAt'])))
+          && ((d.ownerConfirmed && d.proposerConfirmed && d.status == 'completed'
+            && swapAfterItem(o.ownerItem,id,'swapped') && swapAfterItem(o.proposerItem,id,'swapped'))
+          || (!(d.ownerConfirmed && d.proposerConfirmed) && d.status == 'accepted'));
+      }
+      allow get: if swapParty(resource.data);
+      allow list: if swapParty(resource.data) && request.query.limit <= 30;
+      allow create: if recentStudentAuth() && swapId(id) && validNew(request.resource.data) && interactionGate('swap',id);
+      allow update: if swapParty(resource.data) && request.resource.data.updatedAt == request.time
+        && ((recentStudentAuth() && swapBoth(resource.data) && (counter(request.resource.data,resource.data)
+          || accept(request.resource.data,resource.data) || confirm(request.resource.data,resource.data)))
+          || close(request.resource.data,resource.data));
+      allow delete: if false;
+      match /codes/{role} {
+        function parent() { return get(swapOffer(id)).data; }
+        allow get: if swapParty(parent()) && role == swapRole(parent());
+        allow list, update, delete: if false;
+        allow create: if recentStudentAuth() && swapParty(parent()) && swapBoth(parent()) && parent().status == 'accepted'
+          && role == swapRole(parent()) && request.resource.data.keys().hasOnly(['issuerId','pin','createdAt'])
+          && request.resource.data.issuerId == request.auth.uid && request.resource.data.pin is string
+          && request.resource.data.pin.matches('^[0-9]{16}$') && request.resource.data.createdAt == request.time;
+      }
+      match /receipts/{role} {
+        function parent() { return get(swapOffer(id)).data; }
+        function after() { return getAfter(swapOffer(id)).data; }
+        allow read, update, delete: if false;
+        allow create: if recentStudentAuth() && swapParty(parent()) && swapBoth(parent()) && parent().status == 'accepted'
+          && role == swapRole(parent()) && request.resource.data.keys().hasOnly(['receiverId','pin','createdAt'])
+          && request.resource.data.receiverId == request.auth.uid && request.resource.data.pin is string
+          && pinPermit('swap',role,id,request.resource.data.pin)
+          && request.resource.data.pin == get(swapCode(id,role == 'owner' ? 'proposer' : 'owner')).data.pin
+          && request.resource.data.createdAt == request.time
+          && ((role == 'owner' && !parent().ownerConfirmed && after().ownerConfirmed)
+            || (role == 'proposer' && !parent().proposerConfirmed && after().proposerConfirmed))
+          && after().updatedAt == request.time;
+      }
+      match /reviews/{uid} {
+        function parent() { return get(swapOffer(id)).data; }
+        allow get: if swapParty(parent());
+        allow list: if swapParty(parent()) && request.query.limit <= 2;
+        allow create: if campusApproved() && swapParty(parent()) && parent().status == 'completed' && uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['reviewerId','rating','comment','createdAt'])
+          && request.resource.data.reviewerId == uid && request.resource.data.rating is int
+          && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+          && request.resource.data.comment is string && request.resource.data.comment.size() <= 500
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // Phase 2: private saved needs, server-only alerts, bounded campus SOS.
+    function smartSlot(slot) { return slot.matches('^([0-9]|1[0-9])$'); }
+    function needOperationId(id) { return id is string && id.matches('^[A-Za-z0-9]{20}$'); }
+    function needReceiptPath(uid,id) { return /databases/$(database)/documents/smart_wishlists/$(uid)/need_receipts/$(id); }
+    function needSlotPath(uid,slot) { return /databases/$(database)/documents/smart_wishlists/$(uid)/campus_needs/$(slot); }
+    function needReceiptLinked(uid,slot,d) {
+      return !('operationId' in d) || (needOperationId(d.operationId)
+        && !exists(needReceiptPath(uid,d.operationId))
+        && getAfter(needReceiptPath(uid,d.operationId)).data.slot == slot
+        && getAfter(needReceiptPath(uid,d.operationId)).data.createdAt == request.time);
+    }
+    function smartNeedShape(d) {
+      return d.keys().hasOnly(['query','budget','mode','pushEnabled','watchId','baseline','createdAt','updatedAt','operationId'])
+        && (!('operationId' in d) || needOperationId(d.operationId))
+        && d.query is string && d.query.size() >= 2 && d.query.size() <= 120
+        && d.budget is int && d.budget >= 0 && d.budget <= 1000000
+        && d.mode in ['any','buy','borrow','free','swap','lost','found'] && d.pushEnabled is bool
+        && (!(d.mode in ['swap','lost','found']) || d.budget == 0)
+        && d.watchId is string && d.baseline is number && d.baseline >= 0 && d.baseline <= 100000000
+        && ((d.watchId == '' && d.baseline == 0) || (d.mode == 'buy' && d.watchId.matches('^[A-Za-z0-9_-]{1,100}$') && d.baseline > 0));
+    }
+    match /smart_wishlists/{uid}/campus_needs/{slot} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list: if signedIn() && request.auth.uid == uid && request.query.limit <= 20;
+      allow create: if campusApproved() && request.auth.uid == uid && smartSlot(slot)
+        && smartNeedShape(request.resource.data) && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+        && needReceiptLinked(uid,slot,request.resource.data);
+      allow update: if campusApproved() && request.auth.uid == uid && smartSlot(slot)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pushEnabled','updatedAt'])
+        && smartNeedShape(request.resource.data) && request.resource.data.updatedAt == request.time;
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+    // Private, payload-free, append-only receipts. A slot and its receipt must
+    // be created in the same atomic commit. Deleting a need does not erase its
+    // receipt; trusted account erasure removes these account-local records.
+    match /smart_wishlists/{uid}/need_receipts/{id} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, update, delete: if false;
+      allow create: if campusApproved() && request.auth.uid == uid && needOperationId(id)
+        && request.resource.data.keys().hasOnly(['slot','createdAt'])
+        && request.resource.data.keys().hasAll(['slot','createdAt'])
+        && request.resource.data.slot is string && smartSlot(request.resource.data.slot)
+        && request.resource.data.createdAt == request.time
+        && !exists(needSlotPath(uid,request.resource.data.slot))
+        && getAfter(needSlotPath(uid,request.resource.data.slot)).data.operationId == id
+        && getAfter(needSlotPath(uid,request.resource.data.slot)).data.createdAt == request.time;
+    }
+    match /smart_alerts/{uid}/events/{slot} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list: if signedIn() && request.auth.uid == uid && request.query.limit <= 20;
+      allow write: if false;
+    }
+    match /smart_worker/{doc} { allow read, write: if false; }
+    // Phase 5.3: only trusted IAM worker may access deduplication and cursor state.
+    match /campus_automation_worker/{doc} { allow read, write: if false; }
+    match /campus_automation_ledger/{doc} { allow read, write: if false; }
+    function sosPath(id) { return /databases/$(database)/documents/campus_sos/$(id); }
+    function sosQuota(uid) { return /databases/$(database)/documents/campus_sos_quota/$(uid); }
+    function sosOffer(id,uid) { return /databases/$(database)/documents/campus_sos/$(id)/offers/$(uid); }
+    function sosActive(d) { return d.status in ['open','selected'] && d.expiresAt > request.time; }
+    function sosText(v,max) { return v is string && v.size() > 0 && v.size() <= max; }
+    function sosNew(d) {
+      return d.keys().hasOnly(['ownerId','title','description','location','minutes','expiresAt','status','selectedUid','createdAt','updatedAt'])
+        && d.ownerId == request.auth.uid && sosText(d.title,100) && sosText(d.description,500) && sosText(d.location,120)
+        && d.minutes in [15,30,60,120] && d.expiresAt is timestamp
+        && d.expiresAt >= request.time + duration.value(d.minutes * 60 - 60,'s')
+        && d.expiresAt <= request.time + duration.value(d.minutes * 60 + 60,'s')
+        && d.status == 'open' && d.selectedUid == '' && d.createdAt == request.time && d.updatedAt == request.time;
+    }
+    match /campus_sos_quota/{uid} {
+      function validQuota() {
+        let d = request.resource.data;
+        return recentStudentAuth() && request.auth.uid == uid
+          && d.keys().hasOnly(['windowStart','count','lastId']) && d.count is int && d.count >= 1 && d.count <= 3
+          && d.lastId is string && d.lastId.matches('^[A-Za-z0-9_-]{1,100}$')
+          && !exists(sosPath(d.lastId)) && getAfter(sosPath(d.lastId)).data.ownerId == uid
+          && getAfter(sosPath(d.lastId)).data.createdAt == request.time;
+      }
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, delete: if false;
+      allow create: if validQuota() && request.resource.data.windowStart == request.time && request.resource.data.count == 1;
+      allow update: if validQuota() && !sosActive(get(sosPath(resource.data.lastId)).data)
+        && ((resource.data.windowStart + duration.value(24,'h') <= request.time
+            && request.resource.data.windowStart == request.time && request.resource.data.count == 1)
+          || (resource.data.windowStart + duration.value(24,'h') > request.time
+            && request.resource.data.windowStart == resource.data.windowStart && request.resource.data.count == resource.data.count + 1));
+    }
+    match /campus_sos/{id} {
+      allow get: if campusApproved();
+      allow list: if campusApproved() && request.query.limit <= 30;
+      allow create: if recentStudentAuth() && id.matches('^[A-Za-z0-9_-]{1,100}$') && sosNew(request.resource.data)
+        && getAfter(sosQuota(request.auth.uid)).data.lastId == id
+        && (!exists(sosQuota(request.auth.uid)) || get(sosQuota(request.auth.uid)).data.lastId != id);
+      allow update: if campusApproved() && request.resource.data.updatedAt == request.time
+        && ((request.auth.uid == resource.data.ownerId && sosActive(resource.data) && resource.data.status == 'open'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','selectedUid','updatedAt'])
+          && request.resource.data.status == 'selected' && request.resource.data.selectedUid != request.auth.uid
+          && studentApproved(request.resource.data.selectedUid) && exists(sosOffer(id,request.resource.data.selectedUid)))
+        || (request.auth.uid == resource.data.ownerId && resource.data.status in ['open','selected']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])
+          && (request.resource.data.status == 'cancelled' || (resource.data.status == 'selected' && request.resource.data.status == 'resolved'))));
+      allow delete: if false;
+      match /offers/{uid} {
+        function parent() { return get(sosPath(id)).data; }
+        allow get: if campusApproved() && (request.auth.uid == uid || request.auth.uid == parent().ownerId);
+        allow list: if campusApproved() && request.auth.uid == parent().ownerId && request.query.limit <= 30;
+        allow create: if campusApproved() && request.auth.uid == uid && parent().ownerId != uid
+          && parent().status == 'open' && sosActive(parent()) && studentApproved(parent().ownerId)
+          && request.resource.data.keys().hasOnly(['helperId','note','createdAt']) && request.resource.data.helperId == uid
+          && sosText(request.resource.data.note,300) && request.resource.data.createdAt == request.time && interactionGate('help',id);
+        allow update, delete: if false;
+      }
+      match /reports/{uid} {
+        allow create: if campusApproved() && request.auth.uid == uid && exists(sosPath(id))
+          && request.resource.data.keys().hasOnly(['reason','createdAt']) && sosText(request.resource.data.reason,300)
+          && request.resource.data.createdAt == request.time;
+        allow get: if signedIn() && request.auth.uid == uid;
+        allow list, update, delete: if false;
+      }
+    }
+
+    // Phase 1 campus exchange: separate inventory from existing sale/loan listings.
+    function campusApproved() { return signedIn() && studentApproved(request.auth.uid); }
+    function campusPath(id) { return /databases/$(database)/documents/campus_posts/$(id); }
+    function campusClaimPath(id, uid) { return /databases/$(database)/documents/campus_posts/$(id)/claims/$(uid); }
+    function campusCodePath(id) { return /databases/$(database)/documents/campus_posts/$(id)/private/handover; }
+    function campusReceiptPath(id) { return /databases/$(database)/documents/campus_posts/$(id)/private/receipt; }
+    function campusGiver(p) { return p.kind == 'lost' ? p.selectedUid : p.ownerId; }
+    function campusReceiver(p) { return p.kind == 'lost' ? p.ownerId : p.selectedUid; }
+    function campusText(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
+    function campusParticipants(p) { return signedIn() && request.auth.uid in [p.ownerId,p.selectedUid]; }
+    function campusBothApproved(p) { return studentApproved(p.ownerId) && studentApproved(p.selectedUid); }
+    // Optional structured kit manifest. Existing kits without a manifest remain valid.
+    // A kit still has one claim/handover; all component quantities follow its
+    // atomic parent state. Independent component transactions are not enabled.
+    function validKitComponent(c) {
+      return c is map && c.keys().hasAll(['name','quantity'])
+        && c.keys().hasOnly(['name','quantity']) && campusText(c.name,80)
+        && c.quantity is int && c.quantity >= 1 && c.quantity <= 100;
+    }
+    function validKitManifest(d) {
+      let a = d.get('kitComponents',[]);
+      return !('kitComponents' in d) || (d.kind == 'kit' && a is list
+        && a.size() >= 1 && a.size() <= 5 && validKitComponent(a[0])
+        && (a.size() < 2 || validKitComponent(a[1]))
+        && (a.size() < 3 || validKitComponent(a[2]))
+        && (a.size() < 4 || validKitComponent(a[3]))
+        && (a.size() < 5 || validKitComponent(a[4])));
+    }
+    match /campus_posts/{id} {
+      function validCampusPost(d) {
+        return d.keys().hasAll(['ownerId','kind','title','description','location','department','question','price','status','selectedUid','createdAt','updatedAt'])
+          && d.keys().hasOnly(['ownerId','kind','title','description','location','department','question','price','status','selectedUid','createdAt','updatedAt','imageUrl','kitComponents'])
+          && validKitManifest(d)
+          && (!('imageUrl' in d) || (d.kind in ['giveaway','kit'] && trustedPhoto(d.imageUrl)))
+          && d.ownerId == request.auth.uid && d.kind in ['giveaway','kit','lost','found']
+          && campusText(d.title,120) && campusText(d.description,1500) && campusText(d.location,120)
+          && d.department is string && d.department.size() <= 120
+          && d.question is string && d.question.size() <= 300
+          && (d.kind in ['lost','found'] ? d.question.size() > 0 : d.question == '')
+          && d.price is int && d.price >= 0 && d.price <= 1000000 && (d.kind == 'kit' || d.price == 0)
+          && d.status == 'open' && d.selectedUid == '' && d.createdAt == request.time && d.updatedAt == request.time;
+      }
+      allow get: if campusApproved();
+      allow list: if campusApproved() && request.query.limit <= 40;
+      allow create: if recentStudentAuth() && validCampusPost(request.resource.data)
+        && sharedModeClear(id,request.auth.uid,'campus')
+        && publicationGate('campus_posts',id);
+      allow delete: if false;
+      allow update: if campusApproved() && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','selectedUid','updatedAt'])
+        && (
+          (recentStudentAuth() && resource.data.ownerId == request.auth.uid && resource.data.status == 'open'
+            && request.resource.data.status == 'reserved' && request.resource.data.selectedUid is string
+            && request.resource.data.selectedUid != request.auth.uid && studentApproved(request.resource.data.selectedUid)
+            && exists(campusClaimPath(id,request.resource.data.selectedUid))
+            && get(campusClaimPath(id,request.resource.data.selectedUid)).data.active == true
+            && (resource.data.kind in ['lost','found'] || sharedModeClear(id,resource.data.ownerId,'campus')))
+          || (resource.data.ownerId == request.auth.uid && resource.data.status in ['open','reserved']
+            && request.resource.data.status == 'cancelled' && request.resource.data.selectedUid == resource.data.selectedUid)
+          || (recentStudentAuth() && resource.data.status == 'reserved' && request.resource.data.status == 'handed'
+            && request.resource.data.selectedUid == resource.data.selectedUid && request.auth.uid == campusGiver(resource.data)
+            && campusBothApproved(resource.data) && !exists(campusCodePath(id))
+            && getAfter(campusCodePath(id)).data.issuerId == request.auth.uid)
+          || (recentStudentAuth() && resource.data.status == 'handed' && request.resource.data.status == 'completed'
+            && request.resource.data.selectedUid == resource.data.selectedUid && request.auth.uid == campusReceiver(resource.data)
+            && campusBothApproved(resource.data) && !exists(campusReceiptPath(id))
+            && getAfter(campusReceiptPath(id)).data.receiverId == request.auth.uid
+            && getAfter(campusReceiptPath(id)).data.pin == get(campusCodePath(id)).data.pin)
+        );
+      match /claims/{uid} {
+        function parent() { return get(campusPath(id)).data; }
+        allow get: if campusApproved() && (request.auth.uid == uid || request.auth.uid == parent().ownerId);
+        allow list: if campusApproved() && request.auth.uid == parent().ownerId && request.query.limit <= 40;
+        allow create: if recentStudentAuth() && request.auth.uid == uid && parent().ownerId != uid
+          && studentApproved(parent().ownerId) && parent().status == 'open'
+          && request.resource.data.keys().hasOnly(['applicantId','answer','active','createdAt','updatedAt'])
+          && request.resource.data.applicantId == uid && campusText(request.resource.data.answer,500)
+          && request.resource.data.active == true && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time && interactionGate('claim',id);
+        allow update: if campusApproved() && request.auth.uid == uid && parent().status == 'open'
+          && resource.data.active == true && request.resource.data.active == false
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','updatedAt']);
+        allow delete: if false;
+      }
+      match /private/{stage} {
+        function parent() { return get(campusPath(id)).data; }
+        function after() { return getAfter(campusPath(id)).data; }
+        allow get: if campusApproved() && ((stage == 'handover' && request.auth.uid == campusGiver(parent()))
+          || (stage == 'receipt' && campusParticipants(parent())));
+        allow list, update, delete: if false;
+        allow create: if campusApproved() && campusBothApproved(parent()) && (
+          (stage == 'handover' && parent().status == 'reserved' && after().status == 'handed'
+            && request.auth.uid == campusGiver(parent())
+            && request.resource.data.keys().hasOnly(['issuerId','pin','createdAt'])
+            && request.resource.data.issuerId == request.auth.uid && request.resource.data.pin is string
+            && request.resource.data.pin.matches('^[0-9]{12}$') && request.resource.data.createdAt == request.time)
+          || (stage == 'receipt' && parent().status == 'handed' && after().status == 'completed'
+            && request.auth.uid == campusReceiver(parent())
+            && request.resource.data.keys().hasOnly(['receiverId','pin','createdAt'])
+            && request.resource.data.receiverId == request.auth.uid && pinPermit('campus','receipt',id,request.resource.data.pin)
+            && request.resource.data.pin == get(campusCodePath(id)).data.pin
+            && request.resource.data.createdAt == request.time));
+      }
+      match /reports/{uid} {
+        allow create: if campusApproved() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['reason','createdAt'])
+          && campusText(request.resource.data.reason,500) && request.resource.data.createdAt == request.time;
+        allow get: if campusApproved() && request.auth.uid == uid;
+        allow list, update, delete: if false;
+      }
+    }
+
+    function stock(d) { return d.get('availableQuantity', d.get('quantity', -1)); }
+    function initial(d) { return d.get('initialQuantity', d.get('quantity', -1)); }
+    function qtyValid(q) {
+      return q is number && q > 0 && q <= 1000000
+        && q is int;
+    }
+    function orderPricing(o, l) {
+      return o.itemPrice == l.price * o.quantityValue / (l.get('priceType', 'total') == 'unit' ? 1 : initial(l))
+        && o.deliveryFee == (o.deliveryMethod == 'delivery' ? 80 : 0)
+        && o.totalPrice == o.itemPrice + o.deliveryFee;
+    }
+    function orderShape(o, id, l) {
+      return o.keys().hasOnly([
+        'orderId','listingId','buyerId','buyerName','buyerEmail',
+        'sellerId','sellerName','itemTitle','quantity','quantityValue',
+        'quantityUnit','itemPrice','listingLocation','category','imageUrls',
+        'deliveryMethod','deliveryAddress','deliveryFee','paymentMethod',
+        'totalPrice','status','createdAt','updatedAt'
+      ])
+      && o.keys().hasAll([
+        'orderId','listingId','buyerId','sellerId','quantityValue',
+        'itemPrice','deliveryFee','totalPrice','deliveryMethod',
+        'deliveryAddress','paymentMethod','status','createdAt','updatedAt'
+      ])
+      && o.orderId == id && o.buyerId == request.auth.uid
+      && o.sellerId == l.sellerId && o.sellerId != request.auth.uid
+      && o.itemTitle == l.title && o.quantityUnit == l.get('unit','unit')
+      && o.listingLocation == l.get('location','')
+      && o.category == l.get('category','')
+      && o.imageUrls == l.get('imageUrls', [])
+      && o.quantity is string && o.quantity.size() <= 100
+      && o.buyerName is string && o.buyerName.size() <= 200
+      && o.buyerEmail is string && o.buyerEmail.size() <= 320
+      && o.sellerName is string && o.sellerName.size() <= 200
+      && o.deliveryMethod in ['pickup','delivery']
+      && o.deliveryAddress is string && o.deliveryAddress.size() <= 1000
+      && (o.deliveryMethod == 'delivery' ? o.deliveryAddress.size() > 0 : o.deliveryAddress == '')
+      && o.paymentMethod in ['cash','bkash_demo','nagad_demo','card_demo'] && o.status == 'pending'
+      && o.createdAt == request.time && o.updatedAt == request.time
+      && qtyValid(o.quantityValue) && orderPricing(o,l);
+    }
+    // Staged fixed-window order creation quota. A cart may create up to 20
+    // orders in a minute, one atomic order per quota update. Cancellations,
+    // rejections and fulfillment never depend on this quota.
+    function orderQuotaPath(uid) {
+      return /databases/$(database)/documents/order_write_quota/$(uid);
+    }
+    function orderQuotaAttached(id) {
+      let q = getAfter(orderQuotaPath(request.auth.uid)).data;
+      return q.orderId == id && q.createdAt == request.time;
+    }
+    function orderQuotaGate(id) {
+      return !exists(/databases/$(database)/documents/runtime_controls/order_quota_v1)
+        || orderQuotaAttached(id);
+    }
+    function validOrderQuota(q) {
+      return q.keys().hasAll(['orderId','count','windowStart','createdAt'])
+        && q.keys().hasOnly(['orderId','count','windowStart','createdAt'])
+        && q.orderId is string && q.orderId.matches('^[A-Za-z0-9_-]{1,100}$')
+        && q.count is int && q.count >= 1 && q.count <= 20
+        && q.windowStart is timestamp && q.windowStart <= request.time
+        && q.createdAt == request.time
+        && !exists(orderPath(q.orderId))
+        && getAfter(orderPath(q.orderId)).data.buyerId == request.auth.uid
+        && getAfter(orderPath(q.orderId)).data.createdAt == request.time;
+    }
+    match /order_write_quota/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, delete: if false;
+      allow create: if recentStudentAuth() && request.auth.uid == uid
+        && validOrderQuota(request.resource.data)
+        && request.resource.data.count == 1
+        && request.resource.data.windowStart == request.time;
+      allow update: if recentStudentAuth() && request.auth.uid == uid
+        && validOrderQuota(request.resource.data)
+        && resource.data.windowStart is timestamp
+        && resource.data.count is int && resource.data.count >= 1 && resource.data.count <= 20
+        && ((request.time < resource.data.windowStart + duration.value(60,'s')
+              && request.resource.data.windowStart == resource.data.windowStart
+              && request.resource.data.count == resource.data.count + 1)
+            || (request.time >= resource.data.windowStart + duration.value(60,'s')
+              && request.resource.data.windowStart == request.time
+              && request.resource.data.count == 1));
+    }
+    function validOrderCreate(id) {
+      let o = request.resource.data;
+      let l = get(listingPath(o.listingId)).data;
+      let after = getAfter(listingPath(o.listingId)).data;
+      return recentStudentAuth() && studentApproved(l.sellerId) && o.listingId is string
+        && exists(listingPath(o.listingId))
+        && l.status == 'active' && initial(l) is number && initial(l) > 0
+        && stock(l) is number && stock(l) >= o.quantityValue
+        && stock(l) <= initial(l) && l.price is number && l.price >= 0
+        && orderShape(o,id,l)
+        && after.lastOrderId == id
+        && after.availableQuantity == stock(l) - o.quantityValue
+        && after.initialQuantity == initial(l)
+        && after.status == (after.availableQuantity == 0 ? 'sold_out' : 'active')
+        && after.updatedAt == request.time;
+    }
+    function validOrderStatusUpdate(id) {
+      let old = resource.data;
+      let now = request.resource.data;
+      let restore = now.status in ['cancelled','rejected'];
+      return signedIn()
+        && now.diff(old).affectedKeys().hasOnly(['status','updatedAt'])
+        && now.updatedAt == request.time
+        && (
+          (old.status == 'pending' && now.status == 'cancelled' && old.buyerId == request.auth.uid)
+          || (old.status == 'pending' && now.status in ['accepted','rejected'] && old.sellerId == request.auth.uid)
+          || (old.status == 'accepted' && now.status == 'completed' && old.sellerId == request.auth.uid)
+        )
+        && (!restore || (
+          exists(listingPath(old.listingId))
+          && getAfter(listingPath(old.listingId)).data.lastOrderId == id
+          && getAfter(listingPath(old.listingId)).data.availableQuantity ==
+              stock(get(listingPath(old.listingId)).data) + old.quantityValue
+          && getAfter(listingPath(old.listingId)).data.updatedAt == request.time
+        ));
+    }
+    function validInventoryUpdate(id) {
+      let old = resource.data;
+      let now = request.resource.data;
+      let oid = now.lastOrderId;
+      let beforeExists = exists(orderPath(oid));
+      let newOrder = getAfter(orderPath(oid)).data;
+      let delta = stock(old) - now.availableQuantity;
+      return signedIn()
+        && oid is string && oid.size() > 0
+        && now.diff(old).affectedKeys().hasOnly([
+          'initialQuantity','availableQuantity','status','lastOrderId','updatedAt'
+        ])
+        && now.initialQuantity == initial(old)
+        && now.availableQuantity is number
+        && now.availableQuantity >= 0 && now.availableQuantity <= initial(old)
+        && now.updatedAt == request.time
+        && (old.status == 'active' || old.status == 'sold_out')
+        && newOrder.listingId == id && newOrder.sellerId == old.sellerId
+        && (
+          (!beforeExists && old.status == 'active'
+            && newOrder.buyerId == request.auth.uid
+            && newOrder.status == 'pending'
+            && newOrder.quantityValue == delta
+            && delta > 0
+            && sharedModeClear(id,old.sellerId,'sale')
+            && now.status == (now.availableQuantity == 0 ? 'sold_out' : 'active'))
+          ||
+          (beforeExists && delta < 0
+            && get(orderPath(oid)).data.status == 'pending'
+            && get(orderPath(oid)).data.quantityValue == -delta
+            && newOrder.status in ['cancelled','rejected']
+            && (newOrder.status == 'cancelled'
+              ? get(orderPath(oid)).data.buyerId == request.auth.uid
+              : old.sellerId == request.auth.uid)
+            && now.status == (old.status == 'sold_out' ? 'active' : old.status))
+        );
+    }
+
+    // Task 5: isolated free lending workflow. No paid order or stock mutation.
+    function lendItem(id) { return /databases/$(database)/documents/lending_items/$(id); }
+    function loanDoc(id) { return /databases/$(database)/documents/lending_loans/$(id); }
+    function borrowLock(uid) { return /databases/$(database)/documents/lending_borrower_locks/$(uid); }
+    function lendCode(id, stage) { return /databases/$(database)/documents/lending_codes/$(id + '_' + stage); }
+    function loanParty(l) { return signedIn() && request.auth.uid in [l.lenderId, l.borrowerId]; }
+    function loanTerminal(s) { return s in ['returned','rejected','cancelled']; }
+    function lendId(s) { return s is string && s.matches('^[A-Za-z0-9]{20}$'); }
+    function lendText(s, max) { return s is string && s.size() > 0 && s.size() <= max; }
+    function lendDays(n) { return n is int && n >= 1 && n <= 90; }
+    function lendingItemShape(d) {
+      return d.keys().hasOnly(['ownerId','title','description','condition','location','maxDays','imageUrl','wantedId','activeLoanId','available','createdAt','updatedAt'])
+        && lendText(d.title,120) && lendText(d.description,1000) && lendText(d.location,200)
+        && d.condition in ['new','good','used'] && lendDays(d.maxDays)
+        && d.imageUrl is string && (d.imageUrl == '' || trustedPhoto(d.imageUrl))
+        && d.wantedId is string && (d.wantedId == '' || (lendId(d.wantedId) && get(/databases/$(database)/documents/lending_wanted/$(d.wantedId)).data.open == true && get(/databases/$(database)/documents/lending_wanted/$(d.wantedId)).data.ownerId != request.auth.uid))
+        && d.available is bool;
+    }
+    match /lending_items/{id} {
+      allow read: if signedIn();
+      allow create: if recentStudentAuth() && lendId(id) && lendingItemShape(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.activeLoanId == '' && request.resource.data.available == true
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+        && sharedModeClear(id,request.auth.uid,'lend')
+        && publicationGate('lending_items',id);
+      allow update: if signedIn() && (
+        (resource.data.ownerId == request.auth.uid && resource.data.activeLoanId == ''
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['available','updatedAt'])
+          && request.resource.data.available is bool && (!request.resource.data.available || (recentStudentAuth()
+            && sharedModeClear(id,resource.data.ownerId,'lend')))
+          && request.resource.data.updatedAt == request.time)
+        || (resource.data.activeLoanId == '' && resource.data.available == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activeLoanId','updatedAt'])
+          && lendId(request.resource.data.activeLoanId) && !exists(loanDoc(request.resource.data.activeLoanId))
+          && getAfter(loanDoc(request.resource.data.activeLoanId)).data.itemId == id
+          && getAfter(loanDoc(request.resource.data.activeLoanId)).data.borrowerId == request.auth.uid
+          && getAfter(loanDoc(request.resource.data.activeLoanId)).data.status == 'pending'
+          && sharedModeClear(id,resource.data.ownerId,'lend')
+          && request.resource.data.updatedAt == request.time)
+        || (lendId(resource.data.activeLoanId) && request.resource.data.activeLoanId == ''
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activeLoanId','updatedAt'])
+          && get(loanDoc(resource.data.activeLoanId)).data.itemId == id
+          && loanParty(get(loanDoc(resource.data.activeLoanId)).data)
+          && !loanTerminal(get(loanDoc(resource.data.activeLoanId)).data.status)
+          && loanTerminal(getAfter(loanDoc(resource.data.activeLoanId)).data.status)
+          && request.resource.data.updatedAt == request.time)
+      );
+      allow delete: if false;
+    }
+    match /lending_borrower_locks/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, update: if false;
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['loanId']) && lendId(request.resource.data.loanId)
+        && !exists(loanDoc(request.resource.data.loanId))
+        && getAfter(loanDoc(request.resource.data.loanId)).data.borrowerId == uid
+        && getAfter(loanDoc(request.resource.data.loanId)).data.status == 'pending';
+      allow delete: if loanParty(get(loanDoc(resource.data.loanId)).data)
+        && get(loanDoc(resource.data.loanId)).data.borrowerId == uid
+        && !loanTerminal(get(loanDoc(resource.data.loanId)).data.status)
+        && loanTerminal(getAfter(loanDoc(resource.data.loanId)).data.status);
+    }
+    function validLoanCreate(id) {
+      let d = request.resource.data;
+      let item = get(lendItem(d.itemId)).data;
+      return recentStudentAuth() && lendId(id) && lendId(d.itemId)
+        && d.keys().hasOnly(['itemId','title','lenderId','borrowerId','days','maxDays','reason','status','createdAt','updatedAt','receivedAt','requestedDays','confirmation'])
+        && d.borrowerId == request.auth.uid && d.lenderId == item.ownerId && d.lenderId != d.borrowerId
+        && studentApproved(d.lenderId) && item.available == true && item.activeLoanId == ''
+        && d.title == item.title && d.maxDays == item.maxDays && lendDays(d.days) && d.days <= d.maxDays
+        && lendText(d.reason,500) && d.status == 'pending' && d.receivedAt == null && d.requestedDays == 0 && d.confirmation == ''
+        && d.createdAt == request.time && d.updatedAt == request.time
+        && !exists(borrowLock(d.borrowerId)) && getAfter(borrowLock(d.borrowerId)).data.loanId == id
+        && getAfter(lendItem(d.itemId)).data.activeLoanId == id;
+    }
+    function codeMatches(id, stage, issuer, value) {
+      let c = get(lendCode(id,stage)).data;
+      return value is string && pinPermit('loan',stage,id,value) && c.issuerId == issuer && value == c.code;
+    }
+    function codeIssued(id, stage, issuer) {
+      let c = getAfter(lendCode(id,stage)).data;
+      return c.issuerId == issuer && c.createdAt == request.time;
+    }
+    function loanRelease(id, old) {
+      return get(lendItem(old.itemId)).data.activeLoanId == id
+        && getAfter(lendItem(old.itemId)).data.activeLoanId == ''
+        && get(borrowLock(old.borrowerId)).data.loanId == id
+        && !existsAfter(borrowLock(old.borrowerId));
+    }
+    function validLoanUpdate(id) {
+      let o = resource.data;
+      let n = request.resource.data;
+      let lender = request.auth.uid == o.lenderId;
+      let borrower = request.auth.uid == o.borrowerId;
+      let changed = n.diff(o).affectedKeys();
+      return loanParty(o) && !loanTerminal(o.status) && n.updatedAt == request.time && (
+        (o.status == 'pending' && n.status == 'accepted' && lender && recentStudentAuth()
+          && studentApproved(o.borrowerId) && changed.hasOnly(['status','updatedAt']))
+        || (o.status in ['pending','accepted'] && ((borrower && n.status == 'cancelled') || (lender && n.status == 'rejected'))
+          && changed.hasOnly(['status','updatedAt']) && loanRelease(id,o))
+        || (o.status == 'accepted' && n.status == 'handover' && lender
+          && changed.hasOnly(['status','updatedAt']) && codeIssued(id,'handover',o.lenderId))
+        || (o.status == 'handover' && n.status == 'borrowed' && borrower
+          && changed.hasOnly(['status','updatedAt','receivedAt','confirmation'])
+          && n.receivedAt == request.time && codeMatches(id,'handover',o.lenderId,n.confirmation))
+        || (o.status == 'borrowed' && n.status == 'borrowed' && borrower && o.requestedDays == 0
+          && changed.hasOnly(['requestedDays','updatedAt']) && lendDays(n.requestedDays)
+          && n.requestedDays > o.days && n.requestedDays <= o.maxDays
+          && request.time < o.receivedAt + duration.value(o.days,'d'))
+        || (o.status == 'borrowed' && n.status == 'borrowed' && lender && o.requestedDays > o.days
+          && n.requestedDays == 0 && changed.hasOnly(['days','requestedDays','updatedAt'])
+          && (n.days == o.days || (n.days == o.requestedDays && request.time < o.receivedAt + duration.value(o.days,'d'))))
+        || (o.status == 'borrowed' && n.status == 'returning' && borrower
+          && n.requestedDays == 0 && changed.hasOnly(['status','updatedAt','requestedDays'])
+          && codeIssued(id,'return',o.borrowerId))
+        || (o.status == 'returning' && n.status == 'returned' && lender
+          && changed.hasOnly(['status','updatedAt','confirmation'])
+          && codeMatches(id,'return',o.borrowerId,n.confirmation) && loanRelease(id,o))
+      );
+    }
+    match /lending_loans/{id} {
+      // A direct document read still uses the original participant check.
+      allow get: if loanParty(resource.data);
+      // Separate equality checks let Firestore prove authorization for either
+      // role-filtered query without requiring the other field in the query.
+      allow list: if signedIn() && resource.data.lenderId == request.auth.uid;
+      allow list: if signedIn() && resource.data.borrowerId == request.auth.uid;
+      allow create: if validLoanCreate(id) && interactionGate('loan',id);
+      allow update: if signedIn() && validLoanUpdate(id);
+      allow delete: if false;
+      match /messages/{mid} {
+        allow read: if loanParty(get(loanDoc(id)).data);
+        allow create: if loanParty(get(loanDoc(id)).data)
+          && studentApproved(get(loanDoc(id)).data.lenderId)
+          && studentApproved(get(loanDoc(id)).data.borrowerId)
+          && chatPairClear(get(loanDoc(id)).data.lenderId,get(loanDoc(id)).data.borrowerId) && request.resource.data.keys().hasOnly(['senderId','text','createdAt'])
+          && request.resource.data.senderId == request.auth.uid && lendText(request.resource.data.text,2000)
+          && request.resource.data.createdAt == request.time
+          && (!chatQuotaEnabled() || chatQuotaAllows('loan',id,mid));
+        allow update, delete: if false;
+      }
+      match /read_state/{uid} {
+        allow get: if loanParty(get(loanDoc(id)).data) && request.auth.uid == uid;
+        allow create, update: if loanParty(get(loanDoc(id)).data) && request.auth.uid == uid
+          && request.resource.data.keys().hasAll(['messageId','readAt'])
+          && request.resource.data.keys().hasOnly(['messageId','readAt'])
+          && request.resource.data.messageId is string
+          && request.resource.data.messageId.matches('^[A-Za-z0-9_-]{1,128}$')
+          && request.resource.data.readAt is timestamp && request.resource.data.readAt <= request.time
+          && get(/databases/$(database)/documents/lending_loans/$(id)/messages/$(request.resource.data.messageId)).data.createdAt == request.resource.data.readAt
+          && (resource == null || request.resource.data.readAt >= resource.data.readAt);
+        allow list, delete: if false;
+      }
+    }
+    match /lending_codes/{cid} {
+      allow get: if signedIn() && resource.data.issuerId == request.auth.uid;
+      allow list, delete: if false;
+      allow create, update: if signedIn() && validCode(cid);
+      function validCode(cid) {
+        let d = request.resource.data;
+        let l = getAfter(loanDoc(d.loanId)).data;
+        return d.keys().hasOnly(['loanId','stage','issuerId','code','createdAt']) && lendId(d.loanId)
+          && cid == d.loanId + '_' + d.stage && d.issuerId == request.auth.uid
+          && d.code is string && d.code.matches('^[0-9]{12}$') && d.createdAt == request.time
+          && ((d.stage == 'handover' && l.status == 'handover' && l.lenderId == d.issuerId)
+          || (d.stage == 'return' && l.status == 'returning' && l.borrowerId == d.issuerId));
+      }
+    }
+    match /lending_wanted/{id} {
+      allow read: if signedIn();
+      allow create: if recentStudentAuth() && lendId(id) && request.resource.data.keys().hasOnly(['ownerId','title','description','days','open','createdAt','updatedAt'])
+        && request.resource.data.ownerId == request.auth.uid && lendText(request.resource.data.title,120)
+        && lendText(request.resource.data.description,1000) && lendDays(request.resource.data.days)
+        && request.resource.data.open == true && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+        && publicationGate('lending_wanted',id);
+      allow update: if signedIn() && request.auth.uid == resource.data.ownerId && resource.data.open == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['open','updatedAt'])
+        && request.resource.data.open == false && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+    match /lending_reviews/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn() && validLendingReview(id);
+      allow update, delete: if false;
+      function validLendingReview(id) {
+        let d = request.resource.data;
+        let l = get(loanDoc(d.loanId)).data;
+        return d.keys().hasOnly(['loanId','reviewerId','reviewedId','rating','comment','createdAt'])
+          && loanParty(l) && l.status == 'returned' && d.reviewerId == request.auth.uid
+          && id == d.loanId + '_' + request.auth.uid
+          && d.reviewedId == (l.lenderId == request.auth.uid ? l.borrowerId : l.lenderId)
+          && d.rating is int && d.rating >= 1 && d.rating <= 5 && d.comment is string && d.comment.size() <= 500
+          && d.createdAt == request.time;
+      }
+    }
+
+    // =========================================================
+    // USERS - EMAIL AND PHONE LOCKED
+    // =========================================================
+
+    match /users/{userId} {
+
+      allow create:
+        if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.phone is string;
+
+      allow read:
+        if request.auth != null
+        && request.auth.uid == userId;
+
+      allow update:
+        if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.phone == resource.data.phone
+        && (!studentApproved(userId) || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['fullName']));
+
+      allow delete: if false;
+    }
+
+    // Per-user order history visibility. The actual order is preserved for
+    // the other participant, inventory integrity, and future disputes.
+    match /users/{userId}/hiddenOrders/{orderId} {
+      allow get, list: if signedIn() && request.auth.uid == userId;
+      allow create, update: if signedIn() && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['hiddenAt'])
+        && request.resource.data.hiddenAt == request.time
+        && exists(/databases/$(database)/documents/orders/$(orderId))
+        && (get(/databases/$(database)/documents/orders/$(orderId)).data.buyerId == userId
+            || get(/databases/$(database)/documents/orders/$(orderId)).data.sellerId == userId);
+      allow delete: if signedIn() && request.auth.uid == userId;
+    }
+
+    // =========================================================
+    // PUBLIC PROFILES - NO PRIVATE CONTACT DETAILS
+    // =========================================================
+
+    match /public_profiles/{userId} {
+      allow read: if request.auth != null;
+
+      allow create, update:
+        if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.keys().hasOnly([
+          'uid', 'fullName', 'location', 'bio', 'avatarType', 'updatedAt'
+        ])
+        && (!('avatarType' in request.resource.data)
+            || request.resource.data.avatarType in ['male', 'female', 'neutral'])
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() <= 120
+        && (resource == null || !studentApproved(userId) || request.resource.data.fullName == resource.data.fullName)
+        && (!('location' in request.resource.data)
+            || (request.resource.data.location is string
+                && request.resource.data.location.size() <= 200))
+        && (!('bio' in request.resource.data)
+            || (request.resource.data.bio is string
+                && request.resource.data.bio.size() <= 1000));
+
+      allow delete: if false;
+    }
+
+    // =========================================================
+    // PRIVATE SHOPPING CART (owner only)
+    // =========================================================
+    match /users/{userId}/cart/{listingId} {
+      allow read, delete: if request.auth != null && request.auth.uid == userId;
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.listingId == listingId
+        && request.resource.data.quantity is number
+        && request.resource.data.quantity > 0
+        && request.resource.data.quantity <= 1000000
+        && request.resource.data.keys().hasOnly(['listingId', 'quantity', 'updatedAt']);
+    }
+
+    // =========================================================
+    // LISTINGS
+    // =========================================================
+
+    match /listings/{listingId} {
+      // Full schema for a new listing. No private contact fields (email or
+      // phone) may be published: listings are readable by every signed-in
+      // account. Stock starts complete and the listing starts active.
+      function listingImage(u) { return trustedPhoto(u); }
+      function listingText(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+      function validListingCreate(d) {
+        let images = d.imageUrls;
+        return d.keys().hasAll(['listingId','sellerId','sellerName','title','category','description',
+            'quantity','initialQuantity','availableQuantity','unit','price','priceType','condition',
+            'location','imageUrls','status','createdAt','updatedAt'])
+          && d.keys().hasOnly(['listingId','sellerId','sellerName','title','category','description',
+            'quantity','initialQuantity','availableQuantity','unit','price','priceType','condition',
+            'location','negotiable','pickupAvailable','deliveryAvailable','imageUrls','status',
+            'createdAt','updatedAt'])
+          && d.listingId == listingId && d.sellerId == request.auth.uid
+          && listingText(d.sellerName, 1, 120) && listingText(d.title, 1, 150)
+          && listingText(d.category, 1, 60) && listingText(d.description, 1, 2000)
+          && listingText(d.unit, 1, 20) && listingText(d.condition, 1, 60)
+          && listingText(d.location, 1, 200)
+          && d.quantity is number && d.quantity > 0 && d.quantity <= 1000000
+          && d.initialQuantity == d.quantity && d.availableQuantity == d.quantity
+          && d.price is number && d.price > 0 && d.price <= 100000000
+          && d.priceType == 'unit' && d.status == 'active'
+          && (!('negotiable' in d) || d.negotiable is bool)
+          && (!('pickupAvailable' in d) || d.pickupAvailable is bool)
+          && (!('deliveryAvailable' in d) || d.deliveryAvailable is bool)
+          && images is list && images.size() >= 1 && images.size() <= 5
+          && listingImage(images[0])
+          && (images.size() < 2 || listingImage(images[1]))
+          && (images.size() < 3 || listingImage(images[2]))
+          && (images.size() < 4 || listingImage(images[3]))
+          && (images.size() < 5 || listingImage(images[4]))
+          && d.createdAt == request.time && d.updatedAt == request.time;
+      }
+
+      allow read:
+        if request.auth != null;
+
+      allow create:
+        if recentStudentAuth()
+        && validListingCreate(request.resource.data)
+        && sharedModeClear(listingId,request.auth.uid,'sale')
+        && publicationGate('listings',listingId);
+
+      // Seller visibility change OR strictly coupled order inventory change.
+      allow update: if (
+        signedIn() && resource.data.sellerId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status','updatedAt'])
+        && request.resource.data.status in ['active','sold','inactive']
+        && (request.resource.data.status != 'active' || (resource.data.status != 'sold_out' && recentStudentAuth()
+          && sharedModeClear(listingId,resource.data.sellerId,'sale')))
+      ) || (
+        recentStudentAuth() && resource.data.sellerId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title','description','price','priceType','location','quantity',
+          'initialQuantity','availableQuantity','updatedAt'
+        ])
+        && request.resource.data.priceType == 'unit'
+        && request.resource.data.price is number && request.resource.data.price > 0
+        && listingText(request.resource.data.title, 1, 150)
+        && listingText(request.resource.data.description, 1, 2000)
+        && listingText(request.resource.data.location, 1, 200)
+        && request.resource.data.quantity is number
+        && request.resource.data.initialQuantity == request.resource.data.quantity
+        && request.resource.data.availableQuantity is number
+        && request.resource.data.availableQuantity > 0
+        && request.resource.data.availableQuantity <= request.resource.data.initialQuantity
+        && request.resource.data.initialQuantity - request.resource.data.availableQuantity ==
+           initial(resource.data) - stock(resource.data)
+        && resource.data.status == 'active'
+        && request.resource.data.updatedAt == request.time
+      ) || validInventoryUpdate(listingId);
+
+      // Deletion can orphan active orders. Handle deletion in a
+      // future server-side workflow after checking dependent orders.
+      allow delete: if false;
+    }
+
+    // =========================================================
+    // FAVORITES
+    // =========================================================
+
+    match /favorites/{favoriteId} {
+
+      allow create:
+        if request.auth != null
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.listingId is string
+        && request.resource.data.listingId.size() > 0;
+
+      // A direct get() of a not-yet-created favorite must be permitted.
+      // Document IDs are always uid_listingId. Queries still require
+      // filtering by userId, since list checks have no document ID.
+      allow get: if request.auth != null
+        && favoriteId.matches('^' + request.auth.uid + '_.*$');
+
+      allow list: if request.auth != null
+        && resource.data.userId == request.auth.uid;
+
+      allow delete: if request.auth != null
+        && resource.data.userId == request.auth.uid;
+
+      // A favorite must not be transferred to another account or
+      // silently repointed to a different listing.
+      allow update:
+        if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.listingId == resource.data.listingId;
+    }
+
+    // =========================================================
+    // ORDERS
+    // =========================================================
+
+    match /orders/{orderId} {
+
+      // Spark: order and stock changes must commit atomically.
+      allow create: if validOrderCreate(orderId) && orderQuotaGate(orderId);
+
+      // The cart transaction checks a fresh order ID before creating it.
+      // An authenticated user may read a MISSING order document only;
+      // existing orders remain private to their buyer and seller.
+      allow get: if signedIn() && (
+        resource == null
+        || resource.data.buyerId == request.auth.uid
+        || resource.data.sellerId == request.auth.uid
+      );
+
+      // Queries must still be scoped to the current buyer or seller.
+      allow list: if signedIn() && (
+        resource.data.buyerId == request.auth.uid
+        || resource.data.sellerId == request.auth.uid
+      );
+
+      allow update: if validOrderStatusUpdate(orderId);
+
+      allow delete: if false;
+    }
+
+    // =========================================================
+    // REVIEWS
+    // =========================================================
+
+    match /reviews/{reviewId} {
+      function validBuyerProductReview() {
+        let r = request.resource.data;
+        let o = get(orderPath(r.orderId)).data;
+        return signedIn()
+          && r.keys().hasOnly([
+            'reviewId','orderId','listingId','itemTitle','reviewerId',
+            'reviewerName','reviewedUserId','reviewedUserName',
+            'reviewingSeller','rating','tags','comment','price',
+            'createdAt','updatedAt'
+          ])
+          && r.keys().hasAll([
+            'reviewId','orderId','listingId','reviewerId','reviewedUserId',
+            'reviewingSeller','rating','comment','createdAt','updatedAt'
+          ])
+          && r.orderId is string && r.orderId.size() > 0
+          && r.reviewId == reviewId
+          && reviewId == r.orderId + '_' + request.auth.uid
+          && exists(orderPath(r.orderId))
+          && o.status == 'completed'
+          && o.buyerId == request.auth.uid
+          && o.sellerId != request.auth.uid
+          && r.reviewerId == request.auth.uid
+          && r.reviewedUserId == o.sellerId
+          && r.reviewingSeller == true
+          && r.listingId == o.listingId
+          && r.itemTitle == o.itemTitle
+          && r.rating is int && r.rating >= 1 && r.rating <= 5
+          && r.comment is string && r.comment.size() <= 500
+          && r.tags is list && r.tags.size() <= 6
+          && r.reviewerName is string && r.reviewerName.size() <= 200
+          && r.reviewedUserName is string && r.reviewedUserName.size() <= 200
+          && r.price == o.totalPrice
+          && r.createdAt == request.time
+          && r.updatedAt == request.time;
+      }
+
+      allow create: if validBuyerProductReview();
+      allow read: if signedIn();
+      // Editing and deletion remain disabled until the corresponding
+      // verified-buyer UI is implemented; seller rating is never permitted.
+      allow update, delete: if false;
+    }
+
+    // =========================================================
+    // NOTIFICATIONS
+    // =========================================================
+
+    match /notifications/{notificationId} {
+
+      // Order notifications require the existing trusted notification worker (optional on Spark).
+      allow create: if false;
+
+      allow read:
+        if request.auth != null
+        && resource.data.userId == request.auth.uid;
+
+      // Recipients may only mark an unread notification as read.
+      // Order event content and timestamps are server-owned.
+      allow update:
+        if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && resource.data.isRead == false
+        && request.resource.data.isRead == true
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data
+          .diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            'isRead',
+            'updatedAt'
+          ]);
+
+      allow delete:
+        if request.auth != null
+        && resource.data.userId == request.auth.uid;
+    }
+
+    // =========================================================
+    // CONVERSATIONS
+    // =========================================================
+
+    match /conversations/{conversationId} {
+
+      // -------------------------------------------------------
+      // CREATE CONVERSATION
+      // -------------------------------------------------------
+
+      // The ID is deterministic (listingId_lowerUid_higherUid), so one buyer
+      // has exactly one thread per listing and seller. The conversation is
+      // created together with its first message (counters start at 0/1).
+      function pairKey(a, b) { return a < b ? a + '_' + b : b + '_' + a; }
+      function validConversationCreate(d) {
+        return d.keys().hasAll(['conversationId','listingId','participantIds','buyerId','sellerId',
+            'lastMessage','lastMessageSenderId','lastMessageAt','buyerUnreadCount','sellerUnreadCount',
+            'createdAt','updatedAt'])
+          && d.keys().hasOnly(['conversationId','listingId','participantIds','buyerId','buyerName',
+            'sellerId','sellerName','itemTitle','itemPrice','category','imageUrls','createdAt',
+            'lastMessage','lastMessageSenderId','lastMessageAt','buyerUnreadCount','sellerUnreadCount',
+            'updatedAt'])
+          && d.listingId is string && d.listingId.matches('^[A-Za-z0-9_-]{1,100}$')
+          && conversationId == d.listingId + '_' + pairKey(d.buyerId, d.sellerId)
+          && (!('buyerName' in d) || (d.buyerName is string && d.buyerName.size() <= 120))
+          && (!('sellerName' in d) || (d.sellerName is string && d.sellerName.size() <= 120))
+          && (!('itemTitle' in d) || (d.itemTitle is string && d.itemTitle.size() <= 150))
+          && (!('category' in d) || (d.category is string && d.category.size() <= 60))
+          && (!('itemPrice' in d) || d.itemPrice is number)
+          && (!('imageUrls' in d) || (d.imageUrls is list && d.imageUrls.size() <= 5))
+          && d.lastMessage is string && d.lastMessage.size() > 0 && d.lastMessage.size() <= 2000
+          && d.lastMessageSenderId == request.auth.uid
+          && d.buyerUnreadCount == 0 && d.sellerUnreadCount == 1
+          && d.createdAt == request.time && d.lastMessageAt == request.time
+          && d.updatedAt == request.time;
+      }
+
+      allow create:
+        if request.auth != null
+
+        && request.resource.data.conversationId == conversationId
+        && validConversationCreate(request.resource.data)
+
+        && request.resource.data.listingId is string
+
+        && request.resource.data.buyerId == request.auth.uid
+
+        && request.resource.data.sellerId is string
+
+        && request.resource.data.sellerId != request.auth.uid
+        && studentApproved(request.auth.uid) && studentApproved(request.resource.data.sellerId)
+        && chatPairClear(request.auth.uid,request.resource.data.sellerId)
+
+        && request.resource.data.participantIds is list
+
+        && request.resource.data.participantIds.size() == 2
+
+        && request.resource.data.buyerId
+          in request.resource.data.participantIds
+
+        && request.resource.data.sellerId
+          in request.resource.data.participantIds
+
+        && exists(
+          /databases/$(database)/documents/listings/$(request.resource.data.listingId)
+        )
+
+        && get(
+          /databases/$(database)/documents/listings/$(request.resource.data.listingId)
+        ).data.sellerId == request.resource.data.sellerId;
+
+      // -------------------------------------------------------
+      // READ CONVERSATION
+      // -------------------------------------------------------
+
+      allow read:
+        if request.auth != null
+        && request.auth.uid
+          in resource.data.participantIds;
+
+      // -------------------------------------------------------
+      // UPDATE CONVERSATION
+      // -------------------------------------------------------
+
+      allow update:
+        if request.auth != null
+
+        && request.auth.uid
+          in resource.data.participantIds
+
+        && request.resource.data.conversationId ==
+          resource.data.conversationId
+
+        && request.resource.data.listingId ==
+          resource.data.listingId
+
+        && request.resource.data.buyerId ==
+          resource.data.buyerId
+
+        && request.resource.data.sellerId ==
+          resource.data.sellerId
+
+        && request.resource.data.participantIds ==
+          resource.data.participantIds
+
+        && request.resource.data
+          .diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            'buyerName',
+            'sellerName',
+            'itemTitle',
+            'itemPrice',
+            'category',
+            'imageUrls',
+            'lastMessage',
+            'lastMessageSenderId',
+            'lastMessageAt',
+            'buyerUnreadCount',
+            'sellerUnreadCount',
+            'updatedAt'
+          ])
+
+        && (
+
+          // Buyer sends message
+          (
+            studentApproved(resource.data.buyerId) && studentApproved(resource.data.sellerId) &&
+            chatPairClear(resource.data.buyerId,resource.data.sellerId) &&
+            request.auth.uid ==
+              resource.data.buyerId
+
+            && request.resource.data.lastMessageSenderId ==
+              request.auth.uid
+
+            && request.resource.data.lastMessage is string
+            && request.resource.data.lastMessage.size() > 0
+            && request.resource.data.lastMessage.size() <= 2000
+            && request.resource.data.lastMessageAt == request.time
+
+            && request.resource.data.buyerUnreadCount == 0
+
+            && request.resource.data.sellerUnreadCount ==
+              resource.data.get('sellerUnreadCount', 0) + 1
+          )
+
+          ||
+
+          // Seller sends message
+          (
+            studentApproved(resource.data.buyerId) && studentApproved(resource.data.sellerId) &&
+            chatPairClear(resource.data.buyerId,resource.data.sellerId) &&
+            request.auth.uid ==
+              resource.data.sellerId
+
+            && request.resource.data.lastMessageSenderId ==
+              request.auth.uid
+            && request.resource.data.lastMessage is string
+            && request.resource.data.lastMessage.size() > 0
+            && request.resource.data.lastMessage.size() <= 2000
+            && request.resource.data.lastMessageAt == request.time
+
+            && request.resource.data.sellerUnreadCount == 0
+
+            && request.resource.data.buyerUnreadCount ==
+              resource.data.get('buyerUnreadCount', 0) + 1
+          )
+
+          ||
+
+          // Buyer changes only own unread state
+          (
+            request.auth.uid ==
+              resource.data.buyerId
+
+            && request.resource.data
+              .diff(resource.data)
+              .affectedKeys()
+              .hasOnly([
+                'buyerUnreadCount',
+                'updatedAt'
+              ])
+
+            && request.resource.data.buyerUnreadCount is int
+
+            && request.resource.data.buyerUnreadCount >= 0
+          )
+
+          ||
+
+          // Seller changes only own unread state
+          (
+            request.auth.uid ==
+              resource.data.sellerId
+
+            && request.resource.data
+              .diff(resource.data)
+              .affectedKeys()
+              .hasOnly([
+                'sellerUnreadCount',
+                'updatedAt'
+              ])
+
+            && request.resource.data.sellerUnreadCount is int
+
+            && request.resource.data.sellerUnreadCount >= 0
+          )
+        );
+
+      allow delete: if false;
+
+      // =======================================================
+      // MESSAGES SUBCOLLECTION
+      // =======================================================
+
+      match /messages/{messageId} {
+
+        // -----------------------------------------------------
+        // READ MESSAGE
+        // -----------------------------------------------------
+
+        allow read:
+          if request.auth != null
+
+          && exists(
+            /databases/$(database)/documents/conversations/$(conversationId)
+          )
+
+          && request.auth.uid
+            in get(
+              /databases/$(database)/documents/conversations/$(conversationId)
+            ).data.participantIds;
+
+        // -----------------------------------------------------
+        // CREATE MESSAGE
+        //
+        // getAfter() allows the first conversation and first
+        // message to be created together in the same batch.
+        // -----------------------------------------------------
+
+        allow create:
+          if request.auth != null
+
+          && request.auth.uid
+            in getAfter(
+              /databases/$(database)/documents/conversations/$(conversationId)
+            ).data.participantIds
+
+          && request.resource.data.messageId ==
+            messageId
+
+          && request.resource.data.conversationId ==
+            conversationId
+
+          && request.resource.data.senderId ==
+            request.auth.uid
+
+          && request.resource.data.receiverId is string
+
+          && request.resource.data.receiverId !=
+            request.auth.uid
+
+          && request.resource.data.receiverId
+            in getAfter(
+              /databases/$(database)/documents/conversations/$(conversationId)
+            ).data.participantIds
+
+          && request.resource.data.text is string
+
+          && request.resource.data.text.size() > 0
+
+          && request.resource.data.text.size() <= 2000
+
+          && request.resource.data.type == 'text'
+          && request.resource.data.keys().hasOnly(['messageId','conversationId','senderId',
+            'receiverId','text','type','createdAt'])
+          // Chat history is ordered by createdAt; a missing or client-chosen
+          // timestamp would hide or reorder the message for the recipient.
+          && request.resource.data.createdAt == request.time
+          && studentApproved(request.auth.uid) && studentApproved(request.resource.data.receiverId)
+          && chatPairClear(request.auth.uid,request.resource.data.receiverId)
+          && (!chatQuotaEnabled() || (request.resource.data.createdAt == request.time
+            && chatQuotaAllows('market',conversationId,messageId)));
+
+        // Sent messages are immutable.
+        allow update, delete: if false;
+      }
+    }
+  }
+}

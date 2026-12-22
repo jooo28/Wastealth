@@ -1,0 +1,7 @@
+# Copy to android/key.properties (git-ignored). Never commit or share it.
+# Keep the keystore OUTSIDE the project folder; the build refuses otherwise.
+# storeFile may be absolute, or relative to the android/ folder.
+storePassword=YOUR_KEYSTORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+keyAlias=upload
+storeFile=/absolute/path/outside/the/project/wastealth-upload.jks

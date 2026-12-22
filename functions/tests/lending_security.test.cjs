@@ -1,0 +1,45 @@
+'use strict';
+const {attempt}=require('./pin_attempt_helper.cjs');
+const {readFileSync}=require('node:fs');
+const {resolve}=require('node:path');
+const {randomBytes}=require('node:crypto');
+const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
+const firebase=require('firebase/compat/app');require('firebase/compat/firestore');
+const id=()=>randomBytes(10).toString('hex');
+const FV=firebase.firestore.FieldValue, TS=firebase.firestore.Timestamp;
+const now=()=>FV.serverTimestamp();
+(async()=>{
+ if(process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8085')throw Error('Local emulator required');
+ const env=await initializeTestEnvironment({projectId:'demo-wastealth',firestore:{host:'127.0.0.1',port:8085,rules:readFileSync(resolve(__dirname,'../../firestore.rules'),'utf8')}});
+ const lender=id(),borrower=id(),other=id(),item=id(),loan=id();
+ const client=u=>env.authenticatedContext(u,{auth_time:Math.floor(Date.now()/1000)}).firestore();
+ const l=client(lender),b=client(borrower),x=client(other);
+ const ref=(db,col,key)=>db.collection(col).doc(key);
+ const data={ownerId:lender,title:'Calculator',description:'Test item',condition:'good',location:'Campus',maxDays:7,imageUrl:'',wantedId:'',activeLoanId:'',available:true,createdAt:now(),updatedAt:now()};
+ const createLoan=(db,uid,key)=>{const batch=db.batch();batch.set(ref(db,'lending_loans',key),{itemId:item,title:'Calculator',lenderId:lender,borrowerId:uid,days:3,maxDays:7,reason:'Study',status:'pending',createdAt:now(),updatedAt:now(),receivedAt:null,requestedDays:0,confirmation:''});batch.update(ref(db,'lending_items',item),{activeLoanId:key,updatedAt:now()});batch.set(ref(db,'lending_borrower_locks',uid),{loanId:key});return batch.commit();};
+ const update=(db,status,extra={})=>ref(db,'lending_loans',loan).update({status,updatedAt:now(),...extra});
+ const issue=(db,stage,status,uid,code)=>{const batch=db.batch();batch.set(ref(db,'lending_codes',loan+'_'+stage),{loanId:loan,stage,issuerId:uid,code,createdAt:now()});batch.update(ref(db,'lending_loans',loan),{status,updatedAt:now(),...(stage==='return'?{requestedDays:0}:{})});return batch.commit();};
+ let n=0;const check=async(label,fn)=>{await fn();console.log(`PASS ${++n}: ${label}`);};
+ try{
+ await check('Unverified publish blocked',()=>assertFails(ref(l,'lending_items',item).set(data)));
+ await env.withSecurityRulesDisabled(async ctx=>{for(const uid of [lender,borrower,other])await ref(ctx.firestore(),'student_verifications',uid).set({status:'approved',validUntil:TS.fromMillis(Date.now()+3600000)});});
+ await check('Unsigned photo denied',()=>assertFails(ref(l,'lending_items',id()).set({...data,imageUrl:'https://res.cloudinary.com/amt41zp1/image/upload/v1/sample.jpg'})));
+ await check('Signed photo accepted',()=>assertSucceeds(ref(l,'lending_items',id()).set({...data,imageUrl:'https://res.cloudinary.com/amt41zp1/image/upload/v1700000000/wastealth_public_0123456789abcdef0123456789abcdef.jpg'})));
+ await check('Verified item published',()=>assertSucceeds(ref(l,'lending_items',item).set(data)));
+ await check('Self borrowing blocked',()=>assertFails(createLoan(l,lender,id())));
+ await check('Atomic request succeeds',()=>assertSucceeds(createLoan(b,borrower,loan)));
+ await check('Concurrent item reservation blocked',()=>assertFails(createLoan(x,other,id())));
+ await check('Outsider cannot read loan',()=>assertFails(ref(x,'lending_loans',loan).get()));
+ await check('Borrower cannot self approve',()=>assertFails(update(b,'accepted')));
+ await check('Lender accepts',()=>assertSucceeds(update(l,'accepted')));
+ await check('Handover code issued',()=>assertSucceeds(issue(l,'handover','handover',lender,'123456789012')));
+ await check('Borrower cannot read private code',()=>assertFails(ref(b,'lending_codes',loan+'_handover').get()));
+ await check('Incorrect code blocked',async()=>{await assertSucceeds(attempt(b,borrower,'loan',loan,'handover','000000000000'));await assertFails(update(b,'borrowed',{receivedAt:now(),confirmation:'000000000000'}));});
+ await check('Correct handover code',async()=>{await assertSucceeds(attempt(b,borrower,'loan',loan,'handover','123456789012'));await assertSucceeds(update(b,'borrowed',{receivedAt:now(),confirmation:'123456789012'}));});
+ await check('Return code issued',()=>assertSucceeds(issue(b,'return','returning',borrower,'987654321098')));
+ await check('Return without unlock blocked',async()=>{await assertSucceeds(attempt(l,lender,'loan',loan,'return','987654321098'));await assertFails(update(l,'returned',{confirmation:'987654321098'}));});
+ await check('Atomic return succeeds',()=>{const batch=l.batch();batch.update(ref(l,'lending_loans',loan),{status:'returned',confirmation:'987654321098',updatedAt:now()});batch.update(ref(l,'lending_items',item),{activeLoanId:'',updatedAt:now()});batch.delete(ref(l,'lending_borrower_locks',borrower));return assertSucceeds(batch.commit());});
+ await check('Replay blocked',()=>assertFails(update(l,'returned',{confirmation:'987654321098'})));
+ console.log(`All ${n} lending checks passed`);
+ }finally{await env.cleanup();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

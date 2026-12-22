@@ -1,0 +1,71 @@
+
+name: waste2wealth
+description: "Wastealth (JnUWastealth): verified-student marketplace for Jagannath University."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+  firebase_core: ^4.15.0
+  firebase_auth: ^6.7.0
+  cloud_firestore: ^6.10.0
+  google_sign_in: ^7.2.0
+  image_picker: ^1.2.3
+  http: ^1.6.0
+  qr_flutter: ^4.1.0
+  mobile_scanner: ^7.5.0
+  firebase_messaging: ^16.0.0
+  flutter_local_notifications: ^19.0.0
+  shared_preferences: ^2.5.3
+  flutter_localizations:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+
+flutter:
+  uses-material-design: true
+
+  fonts:
+    - family: Gyst
+      fonts:
+        - asset: assets/fonts/Gyst-Regular.otf
+          weight: 400
+        - asset: assets/fonts/Gyst-Medium.otf
+          weight: 500
+        - asset: assets/fonts/Gyst-Bold.otf
+          weight: 700
+    - family: AnekBangla
+      fonts:
+        - asset: assets/fonts/AnekBangla-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/AnekBangla-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/AnekBangla-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/AnekBangla-Bold.ttf
+          weight: 700
+    - family: Erhofa
+      fonts:
+        - asset: assets/fonts/ErhofaDemoRegular.ttf
+          weight: 400
+
+  assets:
+    - assets/images/
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/images/wastealth_logo.png"
+  adaptive_icon_background: "#121212"
+  adaptive_icon_foreground: "assets/images/wastealth_logo_foreground.png"

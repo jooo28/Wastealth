@@ -1,0 +1,29 @@
+# Gitleaks configuration for JnUWastealth.
+# Extends the full default ruleset; nothing is disabled. Each allowlist below
+# is restricted to ONE rule, ONE file and ONE exact non-secret value
+# (condition AND), so the same rule still fires on any other value, in this
+# file or anywhere else. Evidence for each entry: FIX_REPORT.md, section 3.
+
+[extend]
+useDefault = true
+
+# Third-party agent skill documentation: an example App Check debug token
+# written as a documentation placeholder UUID (123a4567-b89c-...), not a token
+# issued for this project.
+[[allowlists]]
+description = "Documentation placeholder App Check debug token (not a credential)"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^\.agents/skills/firebase-ai-logic-basics/SKILL\.md$''']
+regexes = ['''^123a4567-b89c-12d3-e456-789012345678$''']
+
+# Google IAM API enum value for serviceAccounts.keys.create keyAlgorithm
+# (matched because the property name contains "key"). It is a published
+# constant naming the algorithm, not key material; the created key is never
+# written to the repository.
+[[allowlists]]
+description = "IAM API enum constant KEY_ALG_RSA_2048 (not a credential)"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^release_tools/automation_credential_setup\.cjs$''']
+regexes = ['''^KEY_ALG_RSA_2048$''']

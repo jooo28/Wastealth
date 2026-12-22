@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "files": [
+    {
+      "path": "functions/tests/advanced_security.test.cjs",
+      "sha256": "7848675d5c3d190a17bf82ba8843a010f6476706faebe7e63d05c6c9ae7ff9ed"
+    },
+    {
+      "path": "functions/tests/communication_security.test.cjs",
+      "sha256": "3b180011d75008899b7fada3b38669bfc37215e57f74e5ca3b080f30ee2fa170"
+    },
+    {
+      "path": "lib/core/widgets/scoped_live_pages.dart",
+      "sha256": "3994fa00cdb4162800ce98288143e373f07ad51fb9beef31c825bf6fbeb06331"
+    },
+    {
+      "path": "lib/features/campus_tools/campus_search.dart",
+      "sha256": "6d394af50a22c03e9ce8ab435448d0c21e738030275af491b4c966aacc8cb9e8"
+    },
+    {
+      "path": "lib/features/campus_tools/live_activity_center.dart",
+      "sha256": "f60d6e79192a80fe48d28eb999b5fbf209d83ec031354c94baaf42c6fb89781c"
+    },
+    {
+      "path": "lib/features/communication/activity_hub.dart",
+      "sha256": "ae35530107fc4f2903c1e5b5380642d67d3a1b7af143706718a041a938b27139"
+    },
+    {
+      "path": "lib/features/safety/safety_screen.dart",
+      "sha256": "7df18b7a580ccf0921e5a6456a55b35256ce89507a3bd0e9050cab0867c7f8be"
+    },
+    {
+      "path": "lib/features/spaces/workspace_personal_activity.dart",
+      "sha256": "c41a3d2acf46daaab0fe1f783eae161f9d03f700951749e680d7d6da19180b05"
+    }
+  ]
+}

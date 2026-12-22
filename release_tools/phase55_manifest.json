@@ -1,0 +1,917 @@
+{
+  "baseline": "Phase 5.5 candidate; 14 archive overlays; 150 files + Phase 5.6 splash lifecycle fix (one tracked source file) + student admin referrer policy fix + student admin safe diagnostic fix + in-process student review and safe stage diagnostics + Google re-authentication and mounted context guards + Lending QR scanner route timing and safe camera diagnostics + final modular campus UI, responsive Home orbit, role-specific entry routes and order/profile presentation + Home center content responsive fix",
+  "files": [
+    {
+      "path": "APPLY_UI_UPGRADE.ps1",
+      "sha256": "302c98172ca7be6a4cc2611bd2531d9f58b510ef0852c3fb528283bcc78e3943",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "BUILD_FREE_APK.ps1",
+      "sha256": "28974e9cf17302ac9bdcb3ef7e772a100d20b096f51963c866f42a5c89a9b1e7",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "CAMPUS_PHASE1_README.md",
+      "sha256": "2077b96a8598c9a3d1b74d42b298ca7a947f07649b6fb5c5f5c7f7611ddc090b",
+      "text": true,
+      "kind": "reference"
+    },
+    {
+      "path": "CAMPUS_PHASE2_README.md",
+      "sha256": "bf1c527fce4de4ed179c72e4fe2ad186e4ea253dd70a0061e138a8caa7058371",
+      "text": true,
+      "kind": "reference"
+    },
+    {
+      "path": "CAMPUS_PHASE3_README.md",
+      "sha256": "877653888a93e56c90e7c7d6eddcb9e3d216edaca7b3caaa2c41e7dad28f296c",
+      "text": true,
+      "kind": "reference"
+    },
+    {
+      "path": "CAMPUS_PHASE4_README.md",
+      "sha256": "f3e4869ef7c2a2cf522149623bb279d57e7e9a04a6451255bbbf4b18522f0e07",
+      "text": true,
+      "kind": "reference"
+    },
+    {
+      "path": "CAMPUS_PHASE51_README.md",
+      "sha256": "ad7bb0da2f4a2ec6b7f99ff9f44bc2eb8a9ed4fc31a8be5d75acda9fe5446b19",
+      "text": true,
+      "kind": "reference"
+    },
+    {
+      "path": "CAMPUS_PHASE52_README.md",
+      "sha256": "7cc025bed013cfdbc01fa6c818dfcd7e0d6c1fcb1b23c115314b41d407aee099",
+      "text": true,
+      "kind": "reference"
+    },
+    {
+      "path": "CAMPUS_PHASE53_README.md",
+      "sha256": "89fca586a24e8f75620f2eff97223c4adb0f47236cd1910b90d744ea40002095",
+      "text": true,
+      "kind": "reference"
+    },
+    {
+      "path": "CAMPUS_PHASE54_README.md",
+      "sha256": "2532cd278b207522b550c4dbd44770c2bbb1ba182348a83300696bf188ccc8ba",
+      "text": true,
+      "kind": "reference"
+    },
+    {
+      "path": "CAMPUS_PHASE55_README.md",
+      "sha256": "5976ffa7ab9637496d001e85f31ab260df6ee5a7bdfeb0e2cc18134cd9ca4c7e",
+      "text": true,
+      "kind": "reference"
+    },
+    {
+      "path": "FREE_RELEASE_FILE_LIST.txt",
+      "sha256": "44fe27d6ed19cf6d75d78e992e785de7d755e8da6b109975d1f3e618dfc90bfa",
+      "text": true,
+      "kind": "reference"
+    },
+    {
+      "path": "RUN_TRUST_AUTOMATION.ps1",
+      "sha256": "882095f01e18732b88bb03bf2da86508a3f43bb2e9fc7ca76644f364631aeec9",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "START_MODERATION_ADMIN.bat",
+      "sha256": "4c97da83009056a5b19de91c662c2664c8b63db5a5e62b9380422ce881e147d7",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "START_STUDENT_ADMIN.bat",
+      "sha256": "adf7ee0f906e957e89f687e287faab190f63ec0d3f6f46be2b32de2c526549c2",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "TASK2_SETUP.md",
+      "sha256": "f341ebf948b885dc77f420427386b6b8eac363d8e96459487da0b71be4b2f79c",
+      "text": true,
+      "kind": "reference"
+    },
+    {
+      "path": "TASK5_README.md",
+      "sha256": "c843f3ebd9e22cc7e834e3a48700d091124a4a63febb93a99226b57fc83d16d8",
+      "text": true,
+      "kind": "reference"
+    },
+    {
+      "path": "TASK6_README.md",
+      "sha256": "7ec2fbe542419830165b4acd0c028a8c4ef09edc0ecb8aec7b2cb749dbf4c764",
+      "text": true,
+      "kind": "reference"
+    },
+    {
+      "path": "TASK7_README.md",
+      "sha256": "3eb405a1a071d5dbd006903eca5f6f9e5d3c9f2a89dd2424d3ded8bc6aa6ae6a",
+      "text": true,
+      "kind": "reference"
+    },
+    {
+      "path": "TEST_FREE_RULES.ps1",
+      "sha256": "a4101e71b51d53f1a228001575c1ad142d24d4c45f0e3fb0d9f0c39130eaf3f8",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "UI_UPGRADE_AUDIT.txt",
+      "sha256": "7d7d26e9d964e3ef03c1eddde6c16609f3d43ecede234d15efd5b2df72e2306b",
+      "text": true,
+      "kind": "reference"
+    },
+    {
+      "path": "UI_UPGRADE_README.md",
+      "sha256": "d064d8a32251747db322a159bb8429251d3915c3e5d0e03ffa9859c84ae2fc0d",
+      "text": true,
+      "kind": "reference"
+    },
+    {
+      "path": "assets/fonts/AnekBangla-Bold.ttf",
+      "sha256": "97dc5215ec8d5e5bcc843098a18f771eb08d919e480c2099d36a178904ab7f9b",
+      "text": false,
+      "kind": "required"
+    },
+    {
+      "path": "assets/fonts/AnekBangla-Medium.ttf",
+      "sha256": "7ac9f7fddf9b35555cf6dcef957eabe65e30c6a413f3741119aa953d7d6c2b03",
+      "text": false,
+      "kind": "required"
+    },
+    {
+      "path": "assets/fonts/AnekBangla-Regular.ttf",
+      "sha256": "29aa9ae48581fcd8f87c0185b79c0d4005d21ba54f89349f1f20d3be03f929d4",
+      "text": false,
+      "kind": "required"
+    },
+    {
+      "path": "assets/fonts/AnekBangla-SemiBold.ttf",
+      "sha256": "f7e3b10c018f79ed85004596bd7d44faad833a8fc5cee6f461505642c6af5de2",
+      "text": false,
+      "kind": "required"
+    },
+    {
+      "path": "assets/fonts/ErhofaDemoRegular.ttf",
+      "sha256": "b879cb8cf5a2195b4813c77f0bab7208e8c8b7993a5605a5462567f47e3fb1dd",
+      "text": false,
+      "kind": "required"
+    },
+    {
+      "path": "assets/fonts/Gyst-Bold.otf",
+      "sha256": "7be84346eddccdb5eb3bc4a9ab76e91985b83f56261da5f48d75253912278321",
+      "text": false,
+      "kind": "required"
+    },
+    {
+      "path": "assets/fonts/Gyst-Medium.otf",
+      "sha256": "2b53ab8b39a954b1935c97c4769a78c0eb89ed8c22afc389702a9ec989671544",
+      "text": false,
+      "kind": "required"
+    },
+    {
+      "path": "assets/fonts/Gyst-Regular.otf",
+      "sha256": "a6539986ba8882abf8aefe96473d4d036f627a0e5c634340d0cba289b02c5ef3",
+      "text": false,
+      "kind": "required"
+    },
+    {
+      "path": "assets/images/jnu_emblem.png",
+      "sha256": "6b512b8542d5ba28781ed48f8d8f8e0eac630fc0ec90c3a28789df6f095d6ac3",
+      "text": false,
+      "kind": "required"
+    },
+    {
+      "path": "assets/images/wastealth_logo.png",
+      "sha256": "fc6d73a524c187d8ad816a0928b89d498fc89535782be624d282dc66616e5ca8",
+      "text": false,
+      "kind": "required"
+    },
+    {
+      "path": "assets/images/wastealth_logo_foreground.png",
+      "sha256": "fc6d73a524c187d8ad816a0928b89d498fc89535782be624d282dc66616e5ca8",
+      "text": false,
+      "kind": "required"
+    },
+    {
+      "path": "assets/images/wastealth_splash_logo.png",
+      "sha256": "6a2244b93826a494c4cf55d1a15f618ed97f6ac9a8bda62e72b6e41ef5ab1a08",
+      "text": false,
+      "kind": "required"
+    },
+    {
+      "path": "firebase.json",
+      "sha256": "b8d036de9afbc9a6dfa5994917dfcdcd98b539c294d8cbc6f0f233a344f52146",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "firestore.rules",
+      "sha256": "0a9d19d32b7587c8116ad95d36a7bb3a0489823df13ea9ee70f039de8ef1b5d2",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/.gitignore",
+      "sha256": "e7c878f1962b5d93d05eb30ef6cb9f15afd803595a5d47208c7d62c10213d3a9",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/cleanup_student_proofs.cjs",
+      "sha256": "e87c2b029b83b679fab4ce442eb2ae3b2c90a698e63c4c3610d0b1496cb041c2",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/index.js",
+      "sha256": "eef7b584de9aaa098cf04213790e9c05f3efbe47ff9915d49b36d22402e71a30",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/legacy/cloud_functions_integration.test.cjs",
+      "sha256": "53ecf92269bf71269fb8ddfb8136cc7433d2fbcc926fc9cfb344d0c54e56a42f",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/legacy/index.js",
+      "sha256": "bac58eb0d4bdb28cba8e2cfe9f6916abc5d3117d887686f87920c7b0ab84f51c",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/moderation_admin.cjs",
+      "sha256": "5b98f7d705efd8a6f2a12ce9dfea415d3c343132a0df09c43dc6765287a5985f",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/moderation_policy.cjs",
+      "sha256": "32b718cebbf88bc2095950f82a278818aa4dcc10bb9ad59fac95cc46f10b9904",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/package.json",
+      "sha256": "a82b45e3e2a2f1b50781366aac2d91c2f00e1a569675aa6f9a873fe055830ed2",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/private_proof_storage.cjs",
+      "sha256": "1b44a11e6140f2dbb40724cfaee1a837ff62c9dc5272a81fa0716e9e892b9797",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/refresh_trust_passport.cjs",
+      "sha256": "546b2df628312f4cdf20fe5cbd72c1a21c084a6972e363fc537d0723bf98466d",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/review_student.cjs",
+      "sha256": "a95c26098cca890741148962ab88ffb99ed31376d9945ab7398427d3cd05f2aa",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/student_admin.cjs",
+      "sha256": "4002e2a24e7a1101f61aee7f740a8afb0a9600fabc61004ff238ecbad8342a0b",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/academic_profile_security.test.cjs",
+      "sha256": "839ced28688677653db4a355f9dd6c1730f0627d371a1ba7c584c87e76ca18ab",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/advanced_security.test.cjs",
+      "sha256": "26c5c0d3b4c907d836b2e6040337399cbbf0eecb5a5d1ae805f0a82b125c61cd",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/automation_policy.test.mjs",
+      "sha256": "658bbb4b183ae19c8b3c4380aa94b608556580206958209ea248cff70875aacc",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/automation_security.test.cjs",
+      "sha256": "03a6c21b5f511075bf7443a56492314a09674d929fb6645536ce6fe04c8d938a",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/campus_phase1_security.test.cjs",
+      "sha256": "2eff18373e72d9cb60422039da92fe98b116269df5d187eed2e828a0ee21c94f",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/communication_security.test.cjs",
+      "sha256": "50fa325b6617f0eb556684d1027f27ad300da39e7694dc7791179f1b65e59f17",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/discovery_security.test.cjs",
+      "sha256": "e3abe15578181a83b643f899b0fcc00c41a5569f176655be265753bb9a771119",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/firestore_security.test.cjs",
+      "sha256": "3af77113ba96e6b038a877b5535673a1965178324dbc720e5bec2d47066361a9",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/lending_security.test.cjs",
+      "sha256": "18369fa82b27c4e29d5a86c5ecb85fd0780155a22b8d1017995fa5b86f7f5d5d",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/moderation_policy.test.cjs",
+      "sha256": "acb88bcc1874a38b31718038885fdf61d8a17fc68f20afb4e0762f5af6e0a0c0",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/pin_attempt_helper.cjs",
+      "sha256": "17c6da62adf25ea75559bd2e8828cf4ce8f187a665b021cf29a01ca098b12039",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/shared_inventory_security.test.cjs",
+      "sha256": "883ae7d80b3d30e7945f1693094643ea65503270ad382cf809cf708640a08b2d",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/smart_matching.test.mjs",
+      "sha256": "da809635bf0a971375efa8ecd97e89a47d8560bfd8e68108937a186926142606",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/spark_orders.test.cjs",
+      "sha256": "9d7e43f1594014540883f14c5c6cacb2005e0242f5f1a3284a7931b04776744b",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/supabase_storage_staging.cjs",
+      "sha256": "6aca861209a7b607367fc62f7f987610c6c29b941e5c43e7936ea3efc0b0c484",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/swap_security.test.cjs",
+      "sha256": "b1f455d8b6deb49bf033dd45b7fa1c532cc6906c9c7c4940ad161fe1a0343f4e",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/synthetic_proof.jpg",
+      "sha256": "40dbde8e199e817d620a3560f2e4c01246d93f97712578ab26f04306e8164005",
+      "text": false,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/trust_calculator.test.cjs",
+      "sha256": "565575ae27aff1fed5d22b911fa4a9557f1b8ee50d60c3357a772912426c624a",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/trust_operator_emulator.test.cjs",
+      "sha256": "70a822b3b9c2eec5afc2a7bd8ae6927ff9fe88500ae6f2e96aee04b3db94935f",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/tests/trust_passport_security.test.cjs",
+      "sha256": "4d80cc3e701ba54033d2f51f664f6aa0a8fc922aff645f5e9145c1f84626f9bc",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "functions/trust_calculator.cjs",
+      "sha256": "c9ff60ef3cd0949e99d018defe9b05ca48af728efebadc6465385b7f24a71ddf",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/core/constants/app_appearance.dart",
+      "sha256": "a024693a1d00892f46dbf69768a42dcb4ef8ee1603ae4a22a912429e8403c3a9",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/core/constants/app_colors.dart",
+      "sha256": "1253c0b6b923495a20afbb1ba76d9bc8904eda9a2a8e948995f8c9866b92c917",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/core/localization/app_language.dart",
+      "sha256": "e11fa64256adb866f8d5d70614cf90722235245ccb7737ba78e5f6dcaf5bac8d",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/core/localization/localized_text.dart",
+      "sha256": "d2b7df38598bbc3fa5e3cf8bd0d127a03561f8d6473e7a9ce2d8dd851db375cb",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/core/localization/ui_translations.dart",
+      "sha256": "2360d60b537ec810a122ea130d0ba8c686547e5ab8f65b2bb1d3014e2d4ef043",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/core/notifications/notification_event_service.dart",
+      "sha256": "29d635dcdef439c7323d764184fb7e59d2846a75fccbdf6cd2d88abad55363f6",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/core/notifications/push_notification_service.dart",
+      "sha256": "84ebda5022fd0a122c16a787489da73934e329cfbdf6f4c1daf2981261ece8fe",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/core/widgets/adaptive_feed.dart",
+      "sha256": "084db5b827d66f4b8280d068f82b5d7e08893130be6be992e94dd4d18d4f2222",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/core/widgets/app_preference_actions.dart",
+      "sha256": "97987c9114b36aa9653b0f23f40712327fd3815ac087e2c2883d668abada83ec",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/core/widgets/item_photo.dart",
+      "sha256": "685ccc56f77ec65ead66e21a62526e023577fbbd1a8c6844208588b323dd85d6",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/about/about_screen.dart",
+      "sha256": "7333689a299c0dc333616ef950f68ef8a9435a811c92086ede8bb083a8e64356",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/auth/forgot_password_screen.dart",
+      "sha256": "1689fc9236bc14b16ec63edc340b72d477468afb45d4446337fcf654fb0260c0",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/auth/login_screen.dart",
+      "sha256": "514477c2f675520a01253233c4832f912e28f1cf6224b04c8274d6ce16894187",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/auth/register_screen.dart",
+      "sha256": "906b4a5e2eaece15e3b158047c197518ec698e1b1cee4088f32c6dc3f6f86863",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/campus/campus_screen.dart",
+      "sha256": "a943df1d9a3711a1c40a02e6f00df4ff60d6521ba3cd76c666c608206e2af471",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/campus/campus_store.dart",
+      "sha256": "1dddddfc6f1d99af48afc86aff83fc7b9794606c81d6ed4407d6fb3a53b353ed",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/cart/cart_screen.dart",
+      "sha256": "904f8496cff7d9e05b2ab2a16782cbc2b7e6fb1ec5a37b76941fe9eb26655530",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/cart/checkout_screen.dart",
+      "sha256": "f1a9710ea92a6103617350d1522a8717e374efef37e03bab8010a732d30c66d6",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/categories/categories_screen.dart",
+      "sha256": "bf1cf2e3a826aed081dab6224c35f1acc6a4ed11e8fc164a4e6f3a042d47ed16",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/chat/chat_screen.dart",
+      "sha256": "ee03223810a20e51b3ca11ecd5f924b067e69bbeacab38efb9cc3dcd39f11f54",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/chat/messages_screen.dart",
+      "sha256": "892d08e47c0ae2f61889f794cc1ac2990603b9a38768c31c8d5cf22e72301ccd",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/checkout/checkout_screen.dart",
+      "sha256": "9ef57f1ff7f0d798766ec36e984d552620d221b2bab0c1f06afc94b54dd3c582",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/communication/activity_hub.dart",
+      "sha256": "171126d062acfd7ce9ff16221dff82575201af9dabec7dc908e5e2dfb10aa436",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/communication/context_chat.dart",
+      "sha256": "3b34234f5d8bfc97a5d36b6c439a6e70e6e9911f32b0e7d12f525ce662a50964",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/discovery/discovery_screen.dart",
+      "sha256": "51b85716a7da077c2fb62cfcc9d293170c8fea348efa7355efb297d19644b623",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/discovery/discovery_store.dart",
+      "sha256": "ac8917aef3d97bbbf0e845c9eb395c01d8baf373b45ecd5f3e16728ea22ec201",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/discovery/smart_match.dart",
+      "sha256": "50e4c086858336b53a77196452fe5b9b6f4fcb08da104855354faf42793fe08e",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/favorites/favorites_screen.dart",
+      "sha256": "0c46fb1f00227b579c681a810a7a72a2ade2916c3ce8b7978860c0c2428fad3a",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/home/home_screen.dart",
+      "sha256": "f420949d985fc0358af73681aef1c35473f23176ee60a537811920776d621724",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/inventory/shared_inventory.dart",
+      "sha256": "9983dd9690c59ae2a02e06d49e13a11e3c6b1757f99cf88c8285159b7c26c0ba",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/legal/privacy_policy_screen.dart",
+      "sha256": "408d131e05ba3c7499d501680071bdcc82fa90f2d763004fe6590f649824106d",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/legal/terms_conditions_screen.dart",
+      "sha256": "f49e43c3880a2d8fbe32c92b9c203f51f35a7e80a8e74b361dfe4957c141b78b",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/lending/lending_screen.dart",
+      "sha256": "c56f1b5cb151c921079690afa2d90de38d2e52d7335be878dd7e91c9fc66b5a2",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/lending/lending_store.dart",
+      "sha256": "3ce4b70ff0b704982017c30acc03c852ecdda6e5f50c69104b66037fb701e2d1",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/main_navigation/main_navigation_screen.dart",
+      "sha256": "d8a83882a2f4e58689eb8bb1c202a29d73dc98a0814d5bc5f171884e1069572f",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/marketplace/category_listings_screen.dart",
+      "sha256": "50c2b4579c7a6ab21420387a18ec93eac0aa51cb0f4c116f59a10e67635c6d69",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/marketplace/item_details_screen.dart",
+      "sha256": "edfc92a922af78d3e418bd78d7235d8ce0f5a73c767839c7338b6f86e6ebeaa2",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/marketplace/search_screen.dart",
+      "sha256": "c415293944e5c3b3dd0f7eed5815db7ab5669b5c896b709c9b947c64c0eab4bd",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/notifications/notifications_screen.dart",
+      "sha256": "dc5012e69e244d83fe31b25631b2f1bccf01b73741d51697719a08f8e622ada2",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/onboarding/onboarding_screen.dart",
+      "sha256": "6ce146827e8c01793d5cc8a9440e4a0080543dab9be14db12d9567e39ffdc2fb",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/orders/order_tracking_screen.dart",
+      "sha256": "99ef14f6b35568f23b67b24ca09ab0637e7feadee3fd6dd5d33d04de891a9ce7",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/orders/orders_screen.dart",
+      "sha256": "aae3e0def65841c6b46cf9f97382502bdada380c16b6824389d912fc05bed07f",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/payment/payment_methods_screen.dart",
+      "sha256": "ed1c9b1e528621789dc4f33aaca44e18b1120782e9454f61f7c38f18fd38fb8a",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/profile/academic_profile_card.dart",
+      "sha256": "83cfaded5e3501d2d362e84532c3ffdc400462f7e92708a4c582cb1d4cc254e0",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/profile/edit_profile_screen.dart",
+      "sha256": "d734bc015257394f49245cefb53e9f9ae289f84745ac6bddc0d5bed30f944c79",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/profile/profile_screen.dart",
+      "sha256": "335d2e2cef2630acf3af69ce6102c0158c823e34a61e57e5fb54313bf17c4227",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/profile/public_profile_screen.dart",
+      "sha256": "150565518e5f8fa0ada4bab8659d21c8a70f24aacfb3a875ed0a7b00e17a261a",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/profile/settings_screen.dart",
+      "sha256": "2fcfe2642caea57d575ae00c1101bbd3fb99a159bc31ec4e2eae8c34dcfdf179",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/profile/trust_passport_card.dart",
+      "sha256": "f3cfab8331a744a9913424e85d03d99b8184a552e6c8d53d60bce94fc1e141ef",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/recycle/recycle_tips_screen.dart",
+      "sha256": "5a48e73a9f3a509f82e595a836843d27b9baec0eb46ab3a222fe24f75da9b3b7",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/reviews/review_screen.dart",
+      "sha256": "13093e256e5b60661a2695f6b5392f8f012e7317a2d7cfebef476486da107e64",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/safety/pin_attempt.dart",
+      "sha256": "6a2c457767f7b89a9d3314dbea69f11bdfb906824bd3e1ea77f6e0430727ca2b",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/safety/safety_screen.dart",
+      "sha256": "5d82a3c9024e30c71a9c03ec900d6dc5ee600ae67e3fd7b4814b0b748d042e58",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/sell/edit_listing_screen.dart",
+      "sha256": "981012dce57d79023ffa8f928059d37419c05b1ee1a41cd3a0bb81952c489839",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/sell/my_listings_screen.dart",
+      "sha256": "97685eb71e5a361202a89c47d534387e3ba6d3ccbe9d7a5c3020c1f8eca635e5",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/sell/sell_screen.dart",
+      "sha256": "ab314043b0653ce8160b37458b091b0ab1e21e83eb29e50084b5707aeaefdc22",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/spaces/campus_spaces.dart",
+      "sha256": "ae79459392d1e7bd30739f2d864c2f832e49e2ca4c4d6fa400cc95733dce7754",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/splash/splash_screen.dart",
+      "sha256": "ea22a9ad0d6531f9e895430e47bbce1756fdc42606f188a6fc4ef72111761d2a",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/support/help_support_screen.dart",
+      "sha256": "1612d976957d368e0758c89bd5d0b053952fa9154bb3fc7e8156766c888a2c5e",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/swap/swap_screen.dart",
+      "sha256": "dc87f8cb22aab5fef2f752691e533aaa418600eb5e0b6b67644cf94484d7623c",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/swap/swap_store.dart",
+      "sha256": "656e7c7a3d1910a87151323c7f6d35c52156cd0e35cce2d6d7e091a8034f421c",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/verification/student_verification.dart",
+      "sha256": "99b1e6f4f27fa708977818ca081616fa499abf2a15cbcf2d9151d94ae2fa401c",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/features/wallet/wallet_screen.dart",
+      "sha256": "05dd467f964f0aba2c275500be2764197588c3b591a8c3563af0cff54a09ca10",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/firebase_options.dart",
+      "sha256": "9fcfdad10fd1728a3455862676d3124b11cfcea8eb97bdbb7eac50527527c083",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/main.dart",
+      "sha256": "678b3c0a68110275026a1724a79df9710d9e2084b9afb0304acc9846eccc1b84",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/services/google_auth_service.dart",
+      "sha256": "22cc47094eda1e7ee9c3dd909e309633ce3c8e14fd0ac12fe2c85833989ce5ca",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "lib/services/student_proof_storage.dart",
+      "sha256": "399c91c89c164f9c3b89e5e6ba5efb332b6df89269496c9a3ca9f8ff0a0358ca",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "pubspec.yaml",
+      "sha256": "ff3ceebb34f9687e72607064f22685a91999d4ff1194ccdbff463218571d9ff9",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "storage.rules",
+      "sha256": "090a6667778d1fcbfe16526b2cbfc7ba953f7310c39ea0b5aab0d37c2f0f26c4",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "supabase/automation_schedule.manual.sql",
+      "sha256": "c10a485f11dd578ea0ef9593aea03ec393cc44d2cbdedf1790e02f435597ecc7",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "supabase/config.toml",
+      "sha256": "a75da0eb8229b051d37d356392f5812102a6942f5d8c1d00dd7e48f70e632210",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "supabase/functions/campus-automation/core.mjs",
+      "sha256": "3d109f9227bbd40cd6b0d1cb57477f4d66004cc70f05f28b395b4cef6076e5b5",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "supabase/functions/campus-automation/index.ts",
+      "sha256": "4e14005d1aaaa1313b6e0c0d483196299ea9f636abe71a0ac091d00fc1c070dc",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "supabase/functions/smart-campus-alerts/index.ts",
+      "sha256": "4f8d9025b7a09a49195ccce32973cab545dfa0b296b39268214e1a917fc4f337",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "supabase/functions/smart-campus-alerts/matching.mjs",
+      "sha256": "b0231e985eab7ba59111505c48f785771e2bb6d9b6a70fad8eab70ba355c0d4c",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "supabase/functions/student-proof-upload/index.ts",
+      "sha256": "5d69e56819a8c91b30414a0afe105070faeeb169a648188d7dac7f4a32681e8b",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "supabase/migrations/202611260001_student_proofs.sql",
+      "sha256": "e7b69c4187f14c8d0fcb1a923ccfc8bfd32d23ea79b61e4507f9606c8c446047",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "test/campus_spaces_ui_test.dart",
+      "sha256": "19cd1985bdfc4988c71d336edf98482ee704a5875c3fe61d47cd650ad4a083ba",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "test/preferences_ui_test.dart",
+      "sha256": "2e97b386cc40b82b42aa4da9aaa403080845ea013ceaa615d6282d23940ac8fe",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "test/shared_inventory_test.dart",
+      "sha256": "4c34db083e3f109f832cda4d67e1cca3d700e8f59da1d119d85552473910d423",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "test/smart_matching_test.dart",
+      "sha256": "459a7eccf8f343b19ef66d84dafe4b3aaccadf29483ef54d438550b4d109787e",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "test/ui_polish_test.dart",
+      "sha256": "e9301ff513e4b7ea56e3702669bb7498149ae6bdc6ad09c6c654a646158e7724",
+      "text": true,
+      "kind": "required"
+    },
+    {
+      "path": "wastealth.public.example.json",
+      "sha256": "ada0c21b5cc9fa66dd5d848d655f00532e1870ab5b133268c964f1a296313a25",
+      "text": true,
+      "kind": "required"
+    }
+  ]
+}

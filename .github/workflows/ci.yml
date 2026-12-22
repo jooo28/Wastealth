@@ -1,0 +1,115 @@
+name: CI (secret scan, analyze, test, rules, policy, SQL, web build)
+# No deployment and no cloud credentials. Rules run against the local
+# Firestore emulator with a demo-* project ID only.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  secret-scan:
+    # Gitleaks over the full Git history and the checked-out tree. Uses the
+    # repository's .gitleaks.toml / .gitleaksignore (reviewed, value-scoped
+    # entries only; see FIX_REPORT.md). Read-only token, no secrets.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Gitleaks 8.30.1 (SHA-256 verified), redacted output
+        env:
+          GITLEAKS_VERSION: '8.30.1'
+          GITLEAKS_SHA256: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$dir"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o "$dir/gitleaks.tar.gz"
+          echo "${GITLEAKS_SHA256}  $dir/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/gitleaks.tar.gz" -C "$dir" gitleaks
+          "$dir/gitleaks" git --log-opts="--all" --redact=100 --no-banner --exit-code 1 .
+          "$dir/gitleaks" dir --redact=100 --no-banner --exit-code 1 .
+
+  flutter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      FLUTTER_SDK_DIR: ${{ runner.temp }}/flutter-sdk
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install pinned Flutter 3.47.5 (SHA-256 verified) and locked packages
+        run: bash scripts/vercel-install.sh
+      - name: Analyze
+        run: |
+          export PATH="$FLUTTER_SDK_DIR/flutter/bin:$PATH"
+          git diff --exit-code -- pubspec.lock
+          flutter analyze --no-pub
+      - name: CSP hashes match the locked FlutterFire loader scripts
+        run: node release_tools/csp_flutterfire_hashes.cjs --check
+      - name: Formatting (informational until the separate format commit; see TEST_RESULTS.md)
+        continue-on-error: true
+        run: |
+          export PATH="$FLUTTER_SDK_DIR/flutter/bin:$PATH"
+          bash release_tools/format_dart.sh --check
+      - name: Unit and widget tests
+        run: |
+          export PATH="$FLUTTER_SDK_DIR/flutter/bin:$PATH"
+          flutter test --no-pub --reporter expanded
+      - name: Web release build (compile check with placeholder public config)
+        env:
+          FIREBASE_WEB_API_KEY: ci-placeholder-not-a-key
+          FIREBASE_WEB_APP_ID: '1:521328177262:web:0000000000000000'
+        run: bash scripts/vercel-build.sh
+
+  firestore-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Install locked test dependencies and pinned Firebase CLI
+        run: |
+          (cd functions && npm ci --ignore-scripts)
+          npm install -g firebase-tools@14.27.0
+      - name: Firestore security rules regression (emulator, demo project)
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64" PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          bash release_tools/run_rules_tests.sh
+      - name: Policy, operator, release-tool and backup tests (no emulator)
+        run: bash release_tools/run_policy_tests.sh
+
+  supabase-sql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-local-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: SQL quota and private-bucket tests (throwaway local database)
+        env:
+          PGHOST: localhost
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGPASSWORD: ci-local-only
+        run: bash release_tools/run_sql_tests.sh

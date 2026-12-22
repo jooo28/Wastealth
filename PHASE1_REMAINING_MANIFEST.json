@@ -1,0 +1,20 @@
+{
+  "PHASE1_REMAINING_IMPLEMENTATION.md": "bfe2213d12e39a55f2b4731e020dc3f59e90742b9ab3b6305871ac8b8187a359",
+  "firestore.rules": "12e1fdb9f0645e66f26494cebc5c3deb928f11e2321cb1eac620685c2584d031",
+  "functions/delegated_operator.cjs": "38e9062582905449f16addf6e0490a317e0866a7814b9565c90db085adce09e2",
+  "functions/staging_controls.cjs": "cb21761b8782200361ca8882914fc557522da879667fdedca4d68b4120c7f055",
+  "functions/tests/delegated_operator.test.cjs": "6b6ac4bf10bc8ffae1f89712b9d057a887c6fb4fae66f03966360069f1e04d16",
+  "functions/tests/order_quota_security.test.cjs": "1530ae34f8a9e443ec849bd7b38a6a2a0f50df80d3fed840089cd32de2b69d7b",
+  "functions/tests/staging_controls.test.cjs": "dbc3e1ed75a88c1969d0556c3e56ec91fe064a8ae4550473af6777af80d65056",
+  "lib/core/release/order_write_quota.dart": "a10b48e89e2f90add4909c336eeac843d2016659e1fc2a98bd975339b87bf460",
+  "lib/core/release/profile_edit_merge.dart": "feab48e5046b1d8b2ff8e75081f1ade6a7675259c1c87053edf8a13e3fdf2563",
+  "lib/features/cart/cart_screen.dart": "d6ce274c7ca840f241c5816aa8513f4a1b394ff50fdd1dd3a1ef73fc295a9fea",
+  "lib/features/cart/checkout_screen.dart": "1c5afe29c3c6951be5a474c80e53d52840046014a8c5d5b42d3e87698d6e484d",
+  "lib/features/checkout/checkout_screen.dart": "0d7fbf37564dad408f2cc67f672f827ae8ae4fcb55a73d6c5d866360c0e1f887",
+  "lib/features/profile/edit_profile_screen.dart": "18afc94e37ec6ffceddfd9e8b94b4c8cf6a98a999e265834d2e2a121f841654d",
+  "lib/features/sell/my_listings_screen.dart": "302bf1475c9fcee8a9e1da2d7021bc7ad0823515895a8b9b825180d60d6b521d",
+  "lib/features/verification/student_verification.dart": "93cf89c4bd7248899af2e9c17711905a103f957e655d3304b28f16307b108cfb",
+  "release_tools/cloud_staging_adapter.dart.txt": "d9113f08113aa6bb5721159667081db8241caf899feecfe5feea0ebf22f6c55c",
+  "release_tools/run_demo_regression.ps1": "7f6556fa09b7fac0f10bb79aa221757d087c9b9ee77dbddfc2fb26278c8630ff",
+  "test/profile_edit_merge_test.dart": "67b42027efc822bc6c068aac81b9a65acd57c3a272324b10ae70620070ebb80b"
+}
